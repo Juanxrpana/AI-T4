@@ -249,6 +249,11 @@ class ProveedorGemini(ProveedorIA):
             )
 
         # === Validación defensiva ===
+        from ai.alcance import limpiar_texto
+
+        respuesta.mensaje = limpiar_texto(respuesta.mensaje)
+        respuesta.observacion = ""
+
         # En emergencia, catalogo, datos, navegacion y registro de paciente, la
         # especialidad va vacía.
         if respuesta.tipo_respuesta in ("emergencia", "catalogo", "datos", "navegacion", "registro_paciente"):

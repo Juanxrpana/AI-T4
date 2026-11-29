@@ -16,6 +16,7 @@ import ai.cuestionario as cuestionario
 import ai.embeddings as embeddings
 import ai.confianza as motor_confianza
 import ai.evidencia as motor_evidencia
+import ai.alcance as alcance
 import tools.php_client as php_client
 from ai import crear_proveedor
 from config import settings, ruta_cita_con_especialidad, RUTAS_FRONTEND
@@ -183,6 +184,102 @@ def _respuesta_pregunta(texto: str, estado: dict, progreso: int | None = None) -
         "informacion_recopilada": estado.get("respuestas", {}),
         "accion_sugerida": {"etiqueta": "", "ruta": "", "visible": False},
     }
+
+
+def _pregunta_pendiente(estado: dict) -> str | None:
+    """Texto de la pregunta actual sin registrar la respuesta del usuario."""
+    pendiente = estado.get("siguiente_pregunta")
+    if pendiente == "__paciente__":
+        return (
+            "Si desea que revise los antecedentes del paciente, indíqueme su "
+            "cédula; si no, escriba «continuar»."
+        )
+    if pendiente:
+        cfg = cuestionario.dominios().get(estado.get("dominio"), {})
+        for pregunta in cfg.get("preguntas", []):
+            if pregunta["id"] == pendiente:
+                return pregunta["texto"]
+    pregunta = cuestionario.proxima_pregunta(estado)
+    return pregunta["texto"] if pregunta else None
+
+
+def _respuesta_alcance(estado: dict, categoria: str) -> dict:
+    """Respuesta determinista para saludos y consultas fuera de alcance."""
+    if categoria == "saludo":
+        activo = bool(estado.get("dominio")) and not estado.get("completo")
+        pregunta = _pregunta_pendiente(estado) if activo else None
+        mensaje = alcance.MENSAJES["saludo"]
+        if pregunta:
+            mensaje = f"{mensaje} Retomemos la consulta médica."
+        texto_pregunta = pregunta or "¿Cuál es el motivo de consulta médica?"
+        return {
+            "tipo_respuesta": "aclaracion",
+            "mensaje": mensaje,
+            "especialidad_sugerida": None,
+            "especialidades_disponibles": [],
+            "pregunta_aclaratoria": texto_pregunta,
+            "posibles_asociaciones": [],
+            "a_descartar": [],
+            "pruebas_sugeridas": [],
+            "recomendacion": "",
+            "observacion": "",
+            "modulo_sugerido": None,
+            "pregunta_activa": texto_pregunta,
+            "progreso": cuestionario.progreso(estado) if activo else 0,
+            "informacion_recopilada": estado.get("respuestas", {}),
+            "accion_sugerida": {"etiqueta": "", "ruta": "", "visible": False},
+        }
+
+    # Fuera de alcance: se corta el cuestionario y se pide el motivo médico.
+    habia_consulta = bool(
+        estado.get("dominio")
+        or estado.get("preguntas_generales")
+        or estado.get("completo")
+    )
+    estado.clear()
+    mensaje = alcance.MENSAJES.get(categoria, alcance.MENSAJES["general"])
+    if habia_consulta:
+        mensaje = (
+            f"{mensaje} La consulta anterior se cerró. "
+            "Si deseas retomar, dime el motivo de consulta médica."
+        )
+    else:
+        mensaje = f"{mensaje} Dime el motivo de consulta médica."
+    return {
+        "tipo_respuesta": "aclaracion",
+        "mensaje": mensaje,
+        "especialidad_sugerida": None,
+        "especialidades_disponibles": [],
+        "pregunta_aclaratoria": "¿Cuál es el motivo de consulta médica?",
+        "posibles_asociaciones": [],
+        "a_descartar": [],
+        "pruebas_sugeridas": [],
+        "recomendacion": "",
+        "observacion": "",
+        "modulo_sugerido": None,
+        "pregunta_activa": "¿Cuál es el motivo de consulta médica?",
+        "progreso": 0,
+        "informacion_recopilada": {},
+        "accion_sugerida": {"etiqueta": "", "ruta": "", "visible": False},
+    }
+
+
+def _sanear_salida(respuesta: dict) -> dict:
+    """Última barrera: sin razonamiento ni observaciones del modelo."""
+    respuesta["mensaje"] = alcance.limpiar_texto(respuesta.get("mensaje") or "")
+    respuesta["recomendacion"] = alcance.limpiar_texto(
+        respuesta.get("recomendacion") or ""
+    )
+    respuesta["pregunta_aclaratoria"] = alcance.limpiar_texto(
+        respuesta.get("pregunta_aclaratoria") or ""
+    )
+    observacion = alcance.limpiar_texto(respuesta.get("observacion") or "")
+    respuesta["observacion"] = (
+        observacion
+        if observacion.startswith("La especialidad sugerida no está disponible")
+        else ""
+    )
+    return respuesta
 
 
 def _respuesta_emergencia() -> dict:
@@ -445,6 +542,13 @@ async def _cierre_general(consulta: str, historial_previo: list[dict], estado: d
 
 
 async def _procesar(consulta: str, historial_previo: list[dict], estado: dict, usuario: dict) -> dict:
+    # Bloqueo determinista antes de cualquier llamada al LLM o al cuestionario.
+    clasificacion = alcance.clasificar(consulta)
+    if clasificacion["saludo"]:
+        return _respuesta_alcance(estado, "saludo")
+    if not clasificacion["permitido"]:
+        return _respuesta_alcance(estado, clasificacion["categoria"])
+
     # Si la sesión ya cerró un cuestionario, cada mensaje nuevo inicia otra consulta.
     if estado.get("completo"):
         estado.clear()
@@ -509,7 +613,7 @@ async def orientar(
                 except ValueError:
                     previa = None
                 if isinstance(previa, dict):
-                    return {**previa, "idempotente": True}
+                    return _sanear_salida({**previa, "idempotente": True})
 
     if turno_previo:
         # Reintento tras un cierre: se reutiliza el caso original.
@@ -567,6 +671,8 @@ async def orientar(
         }
     finally:
         php_client.usuario_actual.reset(token_usuario)
+
+    respuesta = _sanear_salida(respuesta)
 
     # Guardamos también la pregunta para que el historial no la pierda y el
     # modelo no repita lo mismo en el siguiente turno.

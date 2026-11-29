@@ -85,6 +85,12 @@ def construir_accion(r: RespuestaOrientacion) -> dict:
 
 def validar_respuesta(r: RespuestaOrientacion) -> RespuestaOrientacion:
     """Corrige la salida del modelo contra el catálogo y los módulos reales."""
+    from ai.alcance import limpiar_texto
+
+    # El modelo no debe colar razonamiento ni notas internas en la respuesta.
+    r.mensaje = limpiar_texto(r.mensaje)
+    r.observacion = ""
+
     # En emergencia, catalogo, datos, navegacion y registro de paciente, la
     # especialidad va vacía.
     if r.tipo_respuesta in ("emergencia", "catalogo", "datos", "navegacion", "registro_paciente"):

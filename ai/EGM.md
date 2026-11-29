@@ -40,6 +40,12 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 - `evaluar(...)`: devuelve `(revisar, motivo)`; `aclaracion` nunca revisa.
 - `es_muestra(turno_id)`: 5 % determinista por SHA-256.
 
+### `ai/alcance.py`
+
+- `clasificar(texto)`: devuelve `{permitido, categoria, saludo}`. Bloquea tecnología, programación, historia/epidemias, fallecimientos de terceros, temas generales e instrucciones de razonamiento.
+- `limpiar_texto(texto)`: elimina bloques `<thought>`, código, marcadores de razonamiento y observaciones del mensaje.
+- `MENSAJES`: respuestas deterministas por categoría.
+
 ### `ai/embeddings.py`
 
 - `embed(texto)`: embedding Gemini opcional; devuelve `None` si no hay cliente o falla.
@@ -67,6 +73,8 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 - **Detección determinista.** La negación es por cláusula; dos marcadores (doble negación) no niegan. El umbral de ejemplo es `0.60`.
 - **Candidatos estables.** `detectar_candidatos` ordena por score y conserva el orden de la KB en empates.
 - **Sin aprendizaje implícito.** `main._procesar` ya no llama a `aprender_ejemplo`; las frases nuevas entran como propuestas. Las funciones `aprender_*` quedan para uso explícito/compatibilidad y escriben SQLite.
+- **Alcance determinista.** `ai/alcance.py` bloquea antes del LLM la tecnología, programación, historia/epidemias, muertes de terceros y temas generales. Un saludo no inicia cuestionario; una consulta fuera de alcance no avanza el cuestionario.
+- **Sin razonamiento visible.** `validar_respuesta` y Gemini limpian `mensaje` y dejan `observacion` vacío salvo el aviso de catálogo.
 - **Confianza no gating.** La confianza no cambia `tipo_respuesta` ni la especialidad; solo decide revisión.
 - **Pesos fijos.** Los seis pesos suman 1.0; `calcular` acota el resultado a 0..1.
 - **Muestra determinista.** `es_muestra` depende solo de `turno_id`, no de aleatoriedad del proceso.

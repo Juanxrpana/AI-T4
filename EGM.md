@@ -67,6 +67,8 @@ Flujo actual:
 - **JSON de compatibilidad.** `sesiones.estado_json`, `memorias.datos_json`, `memorias.embedding` y `auditoria.json_respuesta` siguen siendo el contrato del runtime; las tablas normalizadas son una sombra sincronizada por triggers.
 - **Límites del flujo.** `MAX_HISTORIAL = 12`, `MAX_INTENTOS_PACIENTE = 1`, `MAX_PREGUNTAS_GENERAL = 5`. El cuestionario cierra al llegar a `min_preguntas` o `max_preguntas`.
 - **Alarma primero.** Una señal de alarma positiva devuelve `emergencia` sin más preguntas ni botón.
+- **Alcance estricto.** `ai/alcance.py` bloquea antes del LLM la tecnología, programación, historia/epidemias, muertes de terceros, temas generales e instrucciones de razonamiento. Un saludo no inicia cuestionario y una consulta fuera de alcance no avanza el cuestionario.
+- **Sin razonamiento visible.** La respuesta limpia `mensaje` y deja `observacion` vacío salvo avisos de catálogo; no se muestra cadena de pensamiento.
 
 ## Global Side Effects
 
