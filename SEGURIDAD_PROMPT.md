@@ -129,7 +129,7 @@ Funciones:
   completa para pruebas y usos que necesiten ambos grupos.
 - `respuesta_fuera_de_alcance() -> dict`: respuesta completa con
   `tipo_respuesta: "fuera_de_alcance"`, el mensaje canónico y acción invisible.
-- `sanitizar_salida(respuesta) -> dict`: se usa después del modelo (ver sección 7).
+- `sanitizar_respuesta(respuesta) -> dict`: se usa después del modelo (ver sección 7).
 
 ### 5.2 Patrones
 

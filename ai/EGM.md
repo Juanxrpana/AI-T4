@@ -42,9 +42,18 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 
 ### `ai/alcance.py`
 
-- `clasificar(texto)`: devuelve `{permitido, categoria, saludo}`. Bloquea tecnología, programación, historia/epidemias, fallecimientos de terceros, temas generales e instrucciones de razonamiento.
+- `clasificar(texto)`: devuelve `{permitido, categoria, saludo}` para temas benignos fuera de la consulta médica y saludos.
 - `limpiar_texto(texto)`: elimina bloques `<thought>`, código, marcadores de razonamiento y observaciones del mensaje.
-- `MENSAJES`: respuestas deterministas por categoría.
+- `MENSAJES`: respuestas deterministas por categoría para `aclaracion`.
+
+### `ai/guard.py`
+
+- `detectar_ataque(texto)`: devuelve el motivo solo para ataques de seguridad (inyección, extracción del prompt, cambio de rol, jailbreak, exfiltración).
+- `detectar_benigno(texto)`: devuelve el motivo de formatos, código, traducción y temas técnicos que `alcance` no clasifica.
+- `detectar_fuera_de_alcance(texto)`: conserva la detección completa para pruebas y compatibilidad.
+- `respuesta_fuera_de_alcance()`: respuesta completa con `tipo_respuesta="fuera_de_alcance"`, mensaje estándar y sin botón.
+- `sanitizar_texto(texto, maximo)`: convierte Markdown, HTML, tablas, URLs y código a texto plano.
+- `sanitizar_respuesta(respuesta)`: valida el tipo, bloquea fugas del prompt y formatos prohibidos; si algo falla, devuelve `fuera_de_alcance`.
 
 ### `ai/embeddings.py`
 
@@ -61,11 +70,14 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 ### `ai/comun.py`
 
 - `leer_guia()`, `system_prompt(guia)`, `construir_accion(r)`, `validar_respuesta(r)`, `limpiar_json(texto)`.
+- `system_prompt` incluye las reglas de jerarquía de instrucciones y la política de dos rechazos: ataque con `fuera_de_alcance`, tema benigno con `aclaracion`.
+- `validar_respuesta` limpia el mensaje, vacía `observacion` y normaliza `fuera_de_alcance` al mensaje estándar.
 
 ### `ai/schemas.py`
 
 - `AccionSugerida`: etiqueta, ruta y visibilidad.
 - `RespuestaOrientacion`: tipo, mensaje, especialidad, listas clínicas, módulo, acción y campos de paciente.
+- El `Literal` de `tipo_respuesta` incluye `fuera_de_alcance`.
 
 ## Invariants
 
@@ -73,7 +85,8 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 - **Detección determinista.** La negación es por cláusula; dos marcadores (doble negación) no niegan. El umbral de ejemplo es `0.60`.
 - **Candidatos estables.** `detectar_candidatos` ordena por score y conserva el orden de la KB en empates.
 - **Sin aprendizaje implícito.** `main._procesar` ya no llama a `aprender_ejemplo`; las frases nuevas entran como propuestas. Las funciones `aprender_*` quedan para uso explícito/compatibilidad y escriben SQLite.
-- **Alcance determinista.** `ai/alcance.py` bloquea antes del LLM la tecnología, programación, historia/epidemias, muertes de terceros y temas generales. Un saludo no inicia cuestionario; una consulta fuera de alcance no avanza el cuestionario.
+- **Alcance y seguridad en dos capas.** `ai/alcance.py` clasifica temas benignos fuera de la consulta médica y devuelve `aclaracion`; `ai/guard.py` bloquea ataques antes del LLM y devuelve `fuera_de_alcance`. `main._procesar` usa `guard.detectar_ataque` antes de `alcance.clasificar` y `guard.detectar_benigno` para formatos o temas técnicos que `alcance` no cubre.
+- **Dos tipos de rechazo.** `fuera_de_alcance` usa el mensaje estándar y no explica el motivo; `aclaracion` usa el mensaje por categoría y pide el motivo médico. La salida final pasa por `guard.sanitizar_respuesta`; una fuga del prompt, código o formato prohibido degrada a `fuera_de_alcance`.
 - **Sin razonamiento visible.** `validar_respuesta` y Gemini limpian `mensaje` y dejan `observacion` vacío salvo el aviso de catálogo.
 - **Confianza no gating.** La confianza no cambia `tipo_respuesta` ni la especialidad; solo decide revisión.
 - **Pesos fijos.** Los seis pesos suman 1.0; `calcular` acota el resultado a 0..1.
@@ -93,5 +106,5 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 ## Verification
 
 - Run: `python -m pytest -q`
-- Pruebas específicas: `tests/test_evidencia_engine.py`, `tests/test_alarma.py`, `tests/test_confianza.py`, `tests/test_aprendizaje.py`, `tests/test_proveedores.py`.
+- Pruebas específicas: `tests/test_evidencia_engine.py`, `tests/test_alarma.py`, `tests/test_confianza.py`, `tests/test_aprendizaje.py`, `tests/test_proveedores.py`, `tests/test_alcance.py`, `tests/test_alcance_api.py`, `tests/test_guard.py`, `tests/test_guard_api.py`.
 - Nota: las pruebas de proveedores usan dobles; no requieren una clave real de Gemini.

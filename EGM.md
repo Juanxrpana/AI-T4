@@ -38,10 +38,15 @@ Flujo actual:
 - `_cargar_contexto(estado, usuario)`: usa memoria por usuario/paciente; si no existe, consulta controles y patologías y guarda memoria.
 - `_flujo_cuestionario`, `_flujo_general`, `_finalizar`, `_procesar`: máquina de estados del cuestionario y cierre.
 - `_usuario_validacion(request)`: exige `X-Usuario-Id` y rol `10`/`superadmin` para la cola.
+- `_respuesta_alcance(estado, categoria)`: respuesta `aclaracion` para temas benignos fuera de la consulta médica y para saludos; marca `origen_respuesta="alcance"`.
+- `_sanear_salida(respuesta)`: limpia razonamiento, código y observaciones del modelo antes del guard de salida.
+- `guard.detectar_ataque(texto)`: bloquea inyección de instrucciones, extracción del prompt, cambio de rol, jailbreak y exfiltración.
+- `guard.detectar_benigno(texto)`: detecta formatos, código, traducción y temas técnicos que `alcance` no cubre; se responden como `aclaracion`.
+- `guard.sanitizar_respuesta(respuesta)`: última barrera de texto plano, sin Markdown, HTML, tablas, código ni fugas del prompt.
 
 ## Subdirectories & System Boundaries
 
-- [Núcleo inteligente](./ai/EGM.md): cuestionario determinista, evidencia, confianza, embeddings, proveedores y esquema de respuesta.
+- [Núcleo inteligente](./ai/EGM.md): cuestionario determinista, evidencia, confianza, alcance, guard, embeddings, proveedores y esquema de respuesta.
 - [Configuración](./config/EGM.md): `.env`, proveedores, SQLite, rutas del frontend.
 - [Persistencia local](./storage/EGM.md): esquema SQLite, migraciones, KB, identidad, evidencia, validación, propuestas y auditoría.
 - [Cliente PHP y herramientas](./tools/EGM.md): llamadas GET a `/Api/...`, catálogo cacheado y herramientas de solo lectura.
@@ -67,7 +72,8 @@ Flujo actual:
 - **JSON de compatibilidad.** `sesiones.estado_json`, `memorias.datos_json`, `memorias.embedding` y `auditoria.json_respuesta` siguen siendo el contrato del runtime; las tablas normalizadas son una sombra sincronizada por triggers.
 - **Límites del flujo.** `MAX_HISTORIAL = 12`, `MAX_INTENTOS_PACIENTE = 1`, `MAX_PREGUNTAS_GENERAL = 5`. El cuestionario cierra al llegar a `min_preguntas` o `max_preguntas`.
 - **Alarma primero.** Una señal de alarma positiva devuelve `emergencia` sin más preguntas ni botón.
-- **Alcance estricto.** `ai/alcance.py` bloquea antes del LLM la tecnología, programación, historia/epidemias, muertes de terceros, temas generales e instrucciones de razonamiento. Un saludo no inicia cuestionario y una consulta fuera de alcance no avanza el cuestionario.
+- **Alcance y seguridad en dos capas.** `guard.detectar_ataque()` corre antes de `_procesar` y devuelve `fuera_de_alcance` para ataques. `ai/alcance.py` clasifica temas benignos fuera de la consulta médica y devuelve `aclaracion`; `guard.detectar_benigno()` cubre formatos, código, traducción y temas técnicos que `alcance` no clasifica. Un saludo no inicia cuestionario y una consulta fuera de alcance no avanza el cuestionario.
+- **Dos tipos de rechazo.** `fuera_de_alcance` usa el mensaje estándar y no explica el motivo; `aclaracion` usa el mensaje por categoría y pide el motivo médico. La salida final pasa por `guard.sanitizar_respuesta()`; si detecta fuga del prompt, código o formato prohibido, degrada a `fuera_de_alcance`.
 - **Sin razonamiento visible.** La respuesta limpia `mensaje` y deja `observacion` vacío salvo avisos de catálogo; no se muestra cadena de pensamiento.
 
 ## Global Side Effects

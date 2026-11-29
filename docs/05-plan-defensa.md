@@ -18,42 +18,20 @@
 
 ## 2. Contradicciones que hay que resolver antes de la defensa
 
-### 2.1 Una tabla `dominio_elemento` contra ocho tablas en el código
+### 2.1 Modelo relacional: tablas separadas por tipo
 
-La decisión del brief y del diseño es una sola tabla `dominio_elemento` con FK a `dominio`. El código actual no hace eso: `storage/schema.sql` crea tablas separadas:
+`storage/schema.sql` implementa `dominio` con tablas separadas por tipo (`dominio_palabra_clave`, `dominio_senal_alarma`, `dominio_pregunta`, `dominio_especialidad`, `dominio_prueba`, `dominio_asociacion`, `dominio_descartar`, `dominio_ejemplo`). Esa es la decisión vigente y coincide con `design_draft.md` y `docs/03`; la idea de una sola tabla `dominio_elemento` quedó descartada. No hay contradicción pendiente en este punto.
 
-- `dominio_palabra_clave`
-- `dominio_senal_alarma`
-- `dominio_pregunta`
-- `dominio_especialidad`
-- `dominio_prueba`
-- `dominio_asociacion`
-- `dominio_descartar`
-- `dominio_ejemplo`
+### 2.2 Contratos `EGM.md`
 
-`scripts/seed_kb.py` consulta `dominio_pregunta`. Por tanto, si el profesor pregunta por el modelo relacional, el código y la decisión no coinciden. Hay que elegir una de dos rutas y ejecutarla:
+`EGM.md`, `ai/EGM.md` y `storage/EGM.md` ya documentan la seguridad, la evidencia, la confianza y las migraciones. Queda pendiente crear contratos para `context/php`, `scripts/` y `storage/migrations/`; `storage/migrations/README.md` existe, pero no es un `EGM.md`.
 
-1. Cambiar el esquema y el código a `dominio_elemento` con `tipo`, como se decidió.
-2. Aceptar las tablas separadas y actualizar el diseño y la decisión, explicando que cada tipo tiene su FK a `dominio`.
+### 2.3 Documentación de presentación
 
-No se puede presentar la decisión de una tabla y el esquema de ocho tablas al mismo tiempo.
-
-### 2.2 Los contratos `EGM.md` están desactualizados
-
-El código nuevo no está reflejado en los contratos:
-
-- `EGM.md` raíz no menciona `context/`, `scripts/` ni `storage/migrations/`; sigue diciendo que `storage` no tiene FK y que `deploy` no tiene contrato, cuando `storage/db.py` ya tiene `conectar()` con `foreign_keys=ON`, WAL y `busy_timeout`.
-- `ai/EGM.md` no documenta `ai/confianza.py`, `ai/evidencia.py` ni `ai/guard.py`.
-- `storage/EGM.md` no documenta `storage/schema.sql`, `storage/migrations/` ni `storage/db.py:unidad_de_trabajo`.
-- `scripts/seed_kb.py` y `context/php` no tienen contrato.
-- `storage/migrations` tiene `README.md`, pero no `EGM.md`.
-
-### 2.3 La documentación de presentación quedó atrás del código
-
-- `docs/03-base-de-conocimiento-relacional.md` dice que el modelo relacional es una propuesta no desplegada. `storage/schema.sql` y las migraciones ya existen.
-- `docs/02-arquitectura-componente-inteligente.md` no menciona `ai/guard.py` ni el flujo de `confianza`/`evidencia`.
-- `REPASO.md` habla de 32 pruebas; hoy hay 182.
-- `SEGURIDAD_PROMPT.md` existe y es relevante para la defensa, pero no está enlazado desde el índice de `docs/`.
+- `docs/02-arquitectura-componente-inteligente.md` ya incluye `ai/guard.py`, `ai/alcance.py`, la nota de seguridad y el aprendizaje en SQLite.
+- `docs/03-base-de-conocimiento-relacional.md` ya describe las tablas desplegadas; no se presenta como propuesta.
+- `REPASO.md` sigue diciendo 32 pruebas; hoy hay 182.
+- `SEGURIDAD_PROMPT.md` está en la raíz y se enlaza desde el README principal; no desde el índice de diagramas.
 
 ## 3. Checklist Bloque 2 — Desarrollo técnico
 
@@ -120,12 +98,11 @@ El servicio ya corre como `www` en `deploy/install-midi-service.sh`, pero el ins
 
 ## 6. Prioridad inmediata
 
-1. Resolver la contradicción `dominio_elemento` contra las ocho tablas de `storage/schema.sql`.
-2. Actualizar `EGM.md`, `ai/EGM.md`, `storage/EGM.md` y crear contratos para `context/`, `scripts/` y `storage/migrations/`.
-3. Actualizar `docs/02` y `docs/03` para que reflejen `guard`, `confianza`, `evidencia`, `schema.sql` y las migraciones.
-4. Escribir el informe de auditoría con hallazgos, soluciones y evidencias; enlazarlo con el plan de mantenimiento y la capacitación.
-5. Escribir el runbook de backups/restauración y el de usuario no root.
-6. Preparar el guion de demo, los casos reales, la línea base de precisión/latencia y la comparación antes/después.
+1. Crear contratos para `context/php`, `scripts/` y `storage/migrations/`; los contratos raíz, `ai` y `storage` ya están actualizados.
+2. Actualizar `REPASO.md` (32 pruebas) y enlazar `SEGURIDAD_PROMPT.md` desde el índice de documentación si se quiere tener todo en un solo lugar.
+3. Escribir el informe de auditoría con hallazgos, soluciones y evidencias; enlazarlo con el plan de mantenimiento y la capacitación.
+4. Escribir el runbook de backups/restauración y el de usuario no root.
+5. Preparar el guion de demo, los casos reales, la línea base de precisión/latencia y la comparación antes/después.
 
 ## 7. Evidencia de pruebas
 

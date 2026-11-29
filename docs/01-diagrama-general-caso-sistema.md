@@ -179,6 +179,8 @@ flowchart LR
 11. MIDI agrega la acción sugerida (agendar cita o ver catálogo) y persiste estado, mensajes y auditoría.
 12. El navegador pinta la respuesta y, si aplica, muestra el botón de acción.
 
+> **Nota de seguridad:** antes del flujo principal, `guard.detectar_ataque()` bloquea ataques y devuelve `fuera_de_alcance`; `ai/alcance.py` y `guard.detectar_benigno()` clasifican temas benignos y devuelven `aclaracion`. Al final, `guard.sanitizar_respuesta()` sanea la salida. Son caminos adicionales que no sustituyen al cuestionario.
+
 ### 1.5.3 Flujos alternativos
 
 | Escenario | Comportamiento |

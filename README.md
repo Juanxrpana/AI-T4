@@ -5,9 +5,15 @@ Componente inteligente para microservicio chat IA para Clínica Jehova Rafa
 
 - [Índice del paquete de diagramas](docs/README.md)
 - [Diagrama general de casos de uso](docs/01-diagrama-general-caso-sistema.md)
-- [Caso de uso solo del componente](docs/04-caso-uso-componente.md)
 - [Arquitectura del componente inteligente](docs/02-arquitectura-componente-inteligente.md)
 - [Base de conocimiento: tablas y relaciones](docs/03-base-de-conocimiento-relacional.md)
+
+## Operación y defensa
+
+- [Plan de defensa](docs/05-plan-defensa.md)
+- [Backups con aaPanel](docs/06-backups-aaPanel.md)
+- [Justificación de backups](docs/07-justificacion-backups.md)
+- [Drift report](2026-11-29_DRIFT_REPORT.md)
 
 ## Contratos EGM
 

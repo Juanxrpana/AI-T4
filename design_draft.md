@@ -14,6 +14,8 @@ Este diseño añade tres piezas: una base de conocimiento relacional con `domini
 
 **No se usa JSON como fuente de conocimiento en runtime.** `knowledge/dominios.json` y `knowledge/aprendido.json` son una entrada de migración de una sola vez; después de sembrar la base se eliminan como fuente operativa. Las columnas operativas `estado_json`, `datos_json`, `embedding` y `json_respuesta` se conservan como instantáneas opacas en la fase 1 y se normalizan en la fase 4.
 
+La seguridad de entrada y salida (`ai/alcance.py`, `ai/guard.py`, `fuera_de_alcance`) se documenta en [`SEGURIDAD_PROMPT.md`](./SEGURIDAD_PROMPT.md) y no forma parte de este diseño de validación y confianza.
+
 ## The Problem
 
 El sistema actual no puede demostrar qué pasó en una consulta concreta. `session_id` se reutiliza para varias consultas, `mensajes` no tiene `consulta_id` ni `turno_id`, `agregar_mensaje` no devuelve el identificador del mensaje y `auditoria` no se enlaza con el mensaje ni con la ficha. La ficha que recibe el LLM se construye en memoria y no se guarda. Por eso una corrección del doctor no se puede unir de forma fiable con la ficha, la respuesta, el mensaje y la auditoría exactos.

@@ -158,7 +158,7 @@ flowchart LR
 | **C-06** | Memoria operativa | `storage/sesiones.py`, `storage/memoria.py` | Persistencia | Sesión, usuario, paciente | Estado, historial, resúmenes |
 | **C-07** | Memoria vectorizada | `ai/embeddings.py`, `storage/memoria.py` | Estadística (similitud coseno) | Texto de resumen o consulta | Vector y ranking de recuerdos |
 | **C-08** | Capa generativa | `ai/gemini.py`, `ai/openai_compatible.py`, `ai/proveedores.py`, `guia.md` | Generativa (LLM) | Ficha clínica o consulta + historial | JSON `RespuestaOrientacion` |
-| **C-09** | Guardrails y validación | `ai/schemas.py`, `ai/comun.py:validar_respuesta` | Simbólica (validación) | JSON del modelo | Respuesta corregida y segura |
+| **C-09** | Guardrails, alcance y validación | `ai/schemas.py`, `ai/comun.py:validar_respuesta`, `ai/alcance.py`, `ai/guard.py` | Simbólica (validación y seguridad) | JSON del modelo y texto del usuario | Respuesta corregida, segura y dentro de alcance |
 | **C-10** | Adaptador de integración PHP | `tools/php_client.py` | Integración (solo GET) | Endpoint y headers | JSON de PHP o `None` |
 | **C-11** | Herramientas de solo lectura | `tools/clinica.py:TOOLS` | Tool calling | Argumentos de la herramienta | Datos clínicos o directorio |
 | **C-12** | Auditoría | `storage/auditoria.py` | Trazabilidad | Evento de consulta | Registro append-only |
@@ -168,7 +168,7 @@ flowchart LR
 | Mecanismo | Implementación | Qué aporta | Límite de diseño |
 |---|---|---|---|
 | **Clasificación simbólica** | Coincidencia normalizada de palabras clave y similitud Jaccard ≥ 0,6 con ejemplos aprendidos. | Clasifica el motivo en un dominio sin depender del LLM; es reproducible. | Si la frase no comparte tokens ni palabras clave, cae al flujo general. |
-| **Aprendizaje incremental** | `aprender_ejemplo` y `aprender_palabras` guardan frases y claves en `aprendido.json`; se fusionan al cargar. | MIDI mejora el reconocimiento con el uso real, sin reentrenar el modelo. | Máximo de 50 ejemplos por dominio; requiere revisión humana. |
+| **Aprendizaje incremental** | `aprender_ejemplo` y `aprender_palabras` escriben en SQLite vía `storage.conocimiento`; las frases nuevas entran como propuestas revisables. | MIDI mejora el reconocimiento con el uso real, sin reentrenar el modelo. | Requiere aprobación; `aprendido.json` es solo semilla de migración. |
 | **Máquina de estados** | `nueva_sesion`, `proxima_pregunta`, `registrar_respuesta`, `es_suficiente`, `progreso`. | Garantiza 3–5 preguntas, evita repetir y permite mostrar progreso. | Las preguntas son finitas y curadas por dominio. |
 | **Razonamiento por reglas** | `hay_alarma`, `especialidad_candidata`, `resumen_contexto`, `construir_ficha`. | Aplica criterios clínicos explícitos y auditables. | No sustituye el juicio médico. |
 | **Recuperación de contexto** | `_resolver_paciente`, `_cargar_contexto`, `php_client`. | Personaliza la orientación con controles y patologías reales. | Solo lectura; depende de la disponibilidad de PHP. |
@@ -195,6 +195,8 @@ flowchart LR
 | 13 | Se guarda el estado y el mensaje del asistente. | `guardar_estado`, `agregar_mensaje` | SQLite |
 | 14 | Se registra la auditoría. | `auditoria.registrar` | SQLite |
 | 15 | Se devuelve el JSON al proxy y se pinta en el chat. | Exposición / canal | — |
+
+> **Nota de seguridad:** antes del paso 5, `guard.detectar_ataque()` bloquea ataques y devuelve `fuera_de_alcance`. Después, `ai/alcance.py` clasifica temas benignos y `guard.detectar_benigno()` cubre formatos, código o traducción; ambos devuelven `aclaracion`. Al final, `guard.sanitizar_respuesta()` sanea la salida completa.
 
 ## 2.7 Diagrama de secuencia complementario
 
@@ -279,6 +281,7 @@ sequenceDiagram
 | Aprendizaje | Guarda ejemplos y palabras clave. | No reentrena el modelo; mejora la clasificación simbólica. |
 | Dependencia externa | PHP y proveedores de IA. | Si fallan, hay respuestas de respaldo, pero se degrada la orientación. |
 | Auditoría | Append-only local. | Falta definir política formal de retención y borrado. |
+| Seguridad de alcance | `guard.detectar_ataque()` y `guard.sanitizar_respuesta()`; `ai/alcance.py` y `guard.detectar_benigno()` para temas benignos. | La defensa debe explicar la diferencia entre ataque (`fuera_de_alcance`) y tema benigno (`aclaracion`). |
 
 ## 2.11 Guion breve para la diapositiva
 
