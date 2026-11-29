@@ -19,7 +19,7 @@ Cada documento es autónomo: contiene el diagrama, su explicación, las tablas d
 | 2 | [`02-arquitectura-componente-inteligente.md`](./02-arquitectura-componente-inteligente.md) | Arquitectura del componente inteligente | Evidenciar las **capas, componentes, flujos y mecanismos de inteligencia** de MIDI. |
 | 3 | [`03-base-de-conocimiento-relacional.md`](./03-base-de-conocimiento-relacional.md) | Modelo relacional de la base de conocimiento | Presentar **las tablas que conforman la base de conocimiento**, sus relaciones, llaves y reglas de integridad. |
 
-Documentos operativos: [plan de defensa](./05-plan-defensa.md), [backups con aaPanel](./06-backups-aaPanel.md) y [justificación de backups](./07-justificacion-backups.md).
+Documentos operativos: [auditoría y mantenimiento](./08-auditoria-mantenimiento.md), [plan de mantenimiento](./09-plan-mantenimiento.md), [plan de defensa](./05-plan-defensa.md), [backups con aaPanel](./06-backups-aaPanel.md) y [justificación de backups](./07-justificacion-backups.md).
 
 ## 2. Orden sugerido de exposición
 

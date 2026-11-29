@@ -42,13 +42,13 @@
 | 3 | Dominar técnica, algoritmo, métricas y estrategias | Parcial | `docs/02`, `docs/03`, `ai/EGM.md` y pruebas; falta una guía consolidada. |
 | 4 | Explicar la guía algorítmica: problema, estrategia, datos, métricas, respuesta, razonamiento y aprendizaje | Parcial | Hay piezas en `docs/02`, `docs/03`, `design_draft.md` y `ai/EGM.md`; falta un documento único de guía algorítmica. |
 | 5 | Describir metodología, pruebas ejecutadas y hallazgos | Parcial | `metodologia.md` describe el plan; `pytest` da 182 pruebas en verde; falta el informe de hallazgos. |
-| 6 | Hallazgos de auditoría y cómo se solventó cada uno | Parcial | `cambios-metodologia.md` y `REPASO.md` tienen cambios y problemas conocidos; falta la matriz hallazgo → solución → evidencia. |
-| 7 | Completar auditoría general del sistema y del componente | Falta | Existe el plan en `metodologia.md`, no el informe final de ejecución. |
-| 8 | Plan de mantenimiento vinculado a hallazgos | Falta | No hay documento de mantenimiento. |
-| 9 | Acciones preventivas, correctivas, evaluativas y adaptativas con evidencias | Falta | No hay plan de acciones ni evidencias asociadas. |
-| 10 | Cronograma de capacitación para usuarios y administradores | Falta | No hay cronograma ni material de capacitación. |
-| 11 | Trazabilidad hallazgos → mantenimiento → capacitación | Falta | No hay matriz de trazabilidad. |
-| 12 | Arquitectura final e integración de módulos, BD, seguridad y componente | Parcial | `docs/01` a `docs/04` y `EGM.md`, pero desactualizados frente a `guard`, `confianza`, `evidencia` y migraciones. |
+| 6 | Hallazgos de auditoría y cómo se solventó cada uno | Parcial | [`08-auditoria-mantenimiento.md`](./08-auditoria-mantenimiento.md) inicia la matriz hallazgo → solución → evidencia; falta cerrar los pendientes. |
+| 7 | Completar auditoría general del sistema y del componente | Parcial | `docs/08` contiene la auditoría MIDI; falta integrar la auditoría PHP del plan del compañero. |
+| 8 | Plan de mantenimiento vinculado a hallazgos | Parcial | Plan consolidado en [`09-plan-mantenimiento.md`](./09-plan-mantenimiento.md); contraste y registros MIDI M-009 a M-012 en [`08-auditoria-mantenimiento.md`](./08-auditoria-mantenimiento.md). |
+| 9 | Acciones preventivas, correctivas, evaluativas y adaptativas con evidencias | Parcial | Acciones y evidencias en `docs/08`; falta alinearlas con el plan institucional. |
+| 10 | Cronograma de capacitación para usuarios y administradores | Parcial | Plan del compañero con 8 horas en diciembre; módulo MIDI pendiente de insertar. |
+| 11 | Trazabilidad hallazgos → mantenimiento → capacitación | Parcial | Matriz inicial en `docs/08`; falta integrar los códigos M-001 a M-008 del plan externo. |
+| 12 | Arquitectura final e integración de módulos, BD, seguridad y componente | Parcial | `docs/01` a `docs/03` y `EGM.md`; `docs/04` ya no existe y se retiró del paquete. |
 | 13 | Backups automáticos y restauración en el VPS | Parcial | Runbook en [`06-backups-aaPanel.md`](./06-backups-aaPanel.md) y justificación en [`07-justificacion-backups.md`](./07-justificacion-backups.md); `scripts/backup_midi.sh` listo, falta subirlo al VPS, programar la tarea y probar la restauración. |
 | 14 | Cambiar root por un usuario con menos privilegios | Parcial | `deploy/README.md` usa `RUN_USER=www` para el servicio, pero el instalador exige root y no hay runbook de SSH, sudo ni hardening; ver [`06-backups-aaPanel.md`](./06-backups-aaPanel.md), sección 8. |
 
@@ -81,7 +81,7 @@ Secuencia recomendada:
 2. **Sitio PHP:** backup del directorio del sitio, excluyendo logs y caché.
 3. **SQLite:** script programado con `sqlite3 storage/midi.db ".backup '/ruta/backups/midi-$(date +%F-%H%M).db'"`, o copia del archivo con el servicio detenido.
 4. **FastAPI:** archivo `tar.gz` del proyecto sin `.venv`, `__pycache__`, `storage/*.db` (se respalda aparte) y con `.env` cifrado.
-5. **Sistema:** unidad `midi.service`, configuración de Apache/Nginx, `.env` de PHP y claves.
+5. **Sistema:** configuración del gestor (`Supervisor` o unidad `midi.service`), configuración de Apache/Nginx, `.env` de PHP y claves.
 6. **Fuera del VPS:** copia a otro destino (rclone, rsync, S3 o snapshot del proveedor). Una copia en el mismo disco no cuenta.
 7. **Restauración:** probar en un entorno de staging. Verificar `PRAGMA integrity_check`, `PRAGMA foreign_key_check`, arranque del servicio y una consulta de humo.
 8. **Retención:** definir cuántos diarios, semanales y mensuales se conservan.
@@ -92,7 +92,7 @@ El servicio ya corre como `www` en `deploy/install-midi-service.sh`, pero el ins
 
 - crear un usuario administrador con `sudo` y desactivar el login directo de `root` por SSH;
 - usar ese usuario para el despliegue y las tareas de aaPanel;
-- mantener `midi.service` con `User=www`;
+- mantener `midi.service` (o el programa de Supervisor) con `User=www`;
 - revisar permisos de `storage/`, `knowledge/`, `.env` y backups;
 - documentar cómo recuperar el acceso si se bloquea `root`.
 

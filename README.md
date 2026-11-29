@@ -10,6 +10,8 @@ Componente inteligente para microservicio chat IA para Clínica Jehova Rafa
 
 ## Operación y defensa
 
+- [Auditoría y mantenimiento](docs/08-auditoria-mantenimiento.md)
+- [Plan de mantenimiento](docs/09-plan-mantenimiento.md)
 - [Plan de defensa](docs/05-plan-defensa.md)
 - [Backups con aaPanel](docs/06-backups-aaPanel.md)
 - [Justificación de backups](docs/07-justificacion-backups.md)
