@@ -20,6 +20,7 @@ class RespuestaOrientacion(BaseModel):
         "datos",
         "navegacion",
         "registro_paciente",
+        "fuera_de_alcance",
     ]
     mensaje: str = Field(..., description="Texto breve para la secretaria.")
     especialidad_sugerida: str | None = None

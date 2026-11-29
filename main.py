@@ -17,6 +17,7 @@ import ai.embeddings as embeddings
 import ai.confianza as motor_confianza
 import ai.evidencia as motor_evidencia
 import ai.alcance as alcance
+import ai.guard as guard
 import tools.php_client as php_client
 from ai import crear_proveedor
 from config import settings, ruta_cita_con_especialidad, RUTAS_FRONTEND
@@ -214,6 +215,7 @@ def _respuesta_alcance(estado: dict, categoria: str) -> dict:
         texto_pregunta = pregunta or "¿Cuál es el motivo de consulta médica?"
         return {
             "tipo_respuesta": "aclaracion",
+            "origen_respuesta": "alcance",
             "mensaje": mensaje,
             "especialidad_sugerida": None,
             "especialidades_disponibles": [],
@@ -397,6 +399,9 @@ async def _finalizar(estado: dict, usuario: dict) -> dict:
     candidata = cuestionario.especialidad_candidata(estado, catalogo)
     cfg = cuestionario.dominios().get(estado.get("dominio"), {})
 
+    if respuesta.get("tipo_respuesta") == "fuera_de_alcance":
+        return respuesta
+
     if respuesta.get("tipo_respuesta") != "emergencia":
         respuesta["tipo_respuesta"] = "orientacion"
 
@@ -488,7 +493,7 @@ async def _flujo_general(consulta: str, historial_previo: list[dict], estado: di
         estado["preguntas_generales"] = usadas
         # Se reserva el 100% para el cierre.
         respuesta["progreso"] = min(90, int(round(100 * usadas / MAX_PREGUNTAS_GENERAL)))
-    else:
+    elif respuesta.get("tipo_respuesta") != "fuera_de_alcance":
         estado["completo"] = True
 
     return respuesta
@@ -536,6 +541,9 @@ async def _cierre_general(consulta: str, historial_previo: list[dict], estado: d
             respuesta["recomendacion"] = f"Agendar una valoración con {candidata}."
         respuesta["accion_sugerida"] = _accion(candidata)
 
+    if respuesta.get("tipo_respuesta") == "fuera_de_alcance":
+        return respuesta
+
     respuesta["progreso"] = 100
     estado["completo"] = True
     return respuesta
@@ -548,6 +556,12 @@ async def _procesar(consulta: str, historial_previo: list[dict], estado: dict, u
         return _respuesta_alcance(estado, "saludo")
     if not clasificacion["permitido"]:
         return _respuesta_alcance(estado, clasificacion["categoria"])
+
+    # Segunda capa benigna: formatos, código, traducción y temas técnicos que
+    # `alcance` no clasifica. No es un ataque de seguridad; se responde como
+    # aclaración para pedir el motivo médico.
+    if guard.detectar_benigno(consulta):
+        return _respuesta_alcance(estado, "general")
 
     # Si la sesión ya cerró un cuestionario, cada mensaje nuevo inicia otra consulta.
     if estado.get("completo"):
@@ -566,6 +580,12 @@ async def _procesar(consulta: str, historial_previo: list[dict], estado: dict, u
             # El aprendizaje implícito se retiró: las frases nuevas entran como
             # propuestas revisables (`POST /conocimiento`), no a la KB activa.
         else:
+            return await _flujo_general(consulta, historial_previo, estado)
+
+    if estado.get("dominio") and cuestionario.es_cambio_de_tema(estado, consulta):
+        logger.info("Cambio de tema detectado; reiniciando cuestionario")
+        nuevo = cuestionario.reiniciar_estado(estado, consulta)
+        if not nuevo:
             return await _flujo_general(consulta, historial_previo, estado)
 
     return await _flujo_cuestionario(consulta, estado, usuario)
@@ -642,9 +662,20 @@ async def orientar(
     )
 
     degradado = False
+    motivo_guard = guard.detectar_ataque(body.consulta)
     token_usuario = php_client.usuario_actual.set(usuario["id"])
     try:
-        respuesta = await _procesar(body.consulta, historial_previo, estado, usuario)
+        if motivo_guard:
+            logger.warning(
+                "Petición fuera de alcance (%s) session=%s",
+                motivo_guard,
+                session_id,
+            )
+            respuesta = guard.respuesta_fuera_de_alcance()
+        else:
+            respuesta = await _procesar(
+                body.consulta, historial_previo, estado, usuario
+            )
     except Exception:
         degradado = True
         logger.exception("Fallo al procesar la consulta (session=%s)", session_id)
@@ -673,6 +704,7 @@ async def orientar(
         php_client.usuario_actual.reset(token_usuario)
 
     respuesta = _sanear_salida(respuesta)
+    respuesta = guard.sanitizar_respuesta(respuesta)
 
     # Guardamos también la pregunta para que el historial no la pierda y el
     # modelo no repita lo mismo en el siguiente turno.
@@ -682,12 +714,23 @@ async def orientar(
         texto_asistente = f"{texto_asistente}\n{pregunta}".strip()
 
     tipo_respuesta = respuesta.get("tipo_respuesta")
-    origen_respuesta = "cuestionario" if estado.get("dominio") else "llm"
+    if tipo_respuesta == "fuera_de_alcance":
+        origen_respuesta = "guard"
+    else:
+        origen_respuesta = "cuestionario" if estado.get("dominio") else "llm"
     dominio = estado.get("dominio")
     especialidad = respuesta.get("especialidad_sugerida")
     respuestas = estado.get("respuestas", {})
 
-    motivo_texto = estado.get("motivo") or body.consulta
+    if tipo_respuesta == "fuera_de_alcance":
+        # El rechazo no pertenece al cuestionario que estuviera activo.
+        dominio = None
+        especialidad = None
+        respuestas = {}
+        motivo_texto = body.consulta
+    else:
+        motivo_texto = estado.get("motivo") or body.consulta
+
     candidatos = cuestionario.detectar_candidatos(motivo_texto)
     top1 = float(candidatos[0]["score"]) if candidatos else 0.0
     top2 = float(candidatos[1]["score"]) if len(candidatos) > 1 else 0.0
@@ -719,7 +762,7 @@ async def orientar(
         motivos.append("degradado")
 
     # La revisión es opcional y posterior: no bloquea la respuesta.
-    if tipo_respuesta == "aclaracion":
+    if tipo_respuesta in ("aclaracion", "fuera_de_alcance"):
         revision = False
         motivo_revision = None
     elif motivos:
@@ -729,7 +772,7 @@ async def orientar(
         motivo_revision = None
 
     resumen_ficha = {
-        "motivo": estado.get("motivo"),
+        "motivo": motivo_texto,
         "dominio": dominio,
         "respuestas": respuestas,
         "especialidad": especialidad,

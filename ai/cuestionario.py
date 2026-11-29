@@ -13,6 +13,8 @@ Aprendizaje:
   contengan una palabra clave exacta.
 """
 
+import re
+
 import ai.evidencia as evidencia
 from storage import conocimiento
 
@@ -91,6 +93,125 @@ def aprender_palabras(dominio: str, palabras: list[str]) -> bool:
 
 def listar_aprendido() -> dict:
     return conocimiento.listar_aprendido()
+
+
+_FRASES_CAMBIO = (
+    "otra cosa",
+    "cambiando de tema",
+    "cambio de tema",
+    "ahora me pasa",
+    "ahora tengo",
+    "olvida lo anterior",
+    "dejame contarte otra cosa",
+    "déjame contarte otra cosa",
+    "nuevo caso",
+    "otro caso",
+    "otro paciente",
+    "pasemos a",
+    "hablemos de",
+    "tengo otro problema",
+    "otro sintoma",
+    "otro síntoma",
+)
+
+_FRASES_NUEVO_PACIENTE = (
+    "otro paciente",
+    "nuevo paciente",
+    "cambiar de paciente",
+    "para otro paciente",
+)
+
+# Preguntas que admiten síntomas asociados: un keyword de otro dominio puede
+# ser un síntoma asociado y no un cambio de tema.
+_PREGUNTAS_ASOCIADAS = {"asociados", "otros", "sintomas", "desencadenante"}
+
+_RESPUESTA_CORTA = re.compile(
+    r"^(si|sí|no|tal vez|a veces|nunca|siempre|desde|hace|\d|en |arriba|"
+    r"abajo|izquierda|derecha|frente|nuca|lado|leve|moderado|fuerte|intenso|"
+    r"suave)\b",
+    re.IGNORECASE,
+)
+
+
+def _contiene_frase(texto: str, frases: tuple[str, ...]) -> bool:
+    return any(frase in texto for frase in frases)
+
+
+def _es_respuesta_corta(texto: str) -> bool:
+    if _RESPUESTA_CORTA.match(texto):
+        return True
+    return len(texto.split()) <= 1
+
+
+def es_cambio_de_tema(estado: dict, consulta: str) -> bool:
+    """Heurística flexible para detectar que el administrador cambió de tema."""
+    if not estado.get("dominio"):
+        return False
+
+    normalizado = _normalizar(consulta or "")
+    if not normalizado:
+        return False
+
+    if _contiene_frase(normalizado, _FRASES_CAMBIO):
+        return True
+
+    nuevo = detectar_dominio(consulta)
+    if not nuevo or nuevo == estado.get("dominio"):
+        return False
+
+    pendiente = estado.get("siguiente_pregunta")
+    if pendiente in _PREGUNTAS_ASOCIADAS:
+        return False
+
+    # Una respuesta corta típica ("sí", "no", "desde ayer", "en el pecho") se
+    # considera respuesta a la pregunta pendiente, no un tema nuevo.
+    if _es_respuesta_corta(normalizado):
+        return False
+
+    return True
+
+
+def reiniciar_estado(estado: dict, consulta: str) -> str | None:
+    """Reinicia el cuestionario conservando paciente/contexto cuando aplica."""
+    normalizado = _normalizar(consulta or "")
+    conservar_paciente = not _contiene_frase(normalizado, _FRASES_NUEVO_PACIENTE)
+
+    # Si el mensaje trae una cédula nueva, no arrastramos el paciente anterior.
+    if conservar_paciente and re.search(r"\b[1-9][0-9]{6,7}\b", consulta or ""):
+        conservar_paciente = False
+
+    preservar = {}
+    if conservar_paciente:
+        for clave in (
+            "paciente_id",
+            "paciente_cedula",
+            "paciente_nombre",
+            "contexto",
+            "contexto_cargado",
+            "paciente_omitido",
+        ):
+            preservar[clave] = estado.get(clave)
+
+    nuevo = detectar_dominio(consulta)
+    estado.clear()
+    if nuevo:
+        estado.update(nueva_sesion(nuevo, consulta))
+    else:
+        estado.update({
+            "dominio": None,
+            "motivo": consulta,
+            "preguntas_hechas": [],
+            "respuestas": {},
+            "siguiente_pregunta": None,
+            "completo": False,
+            "preguntas_generales": 0,
+        })
+
+    for clave, valor in preservar.items():
+        if valor is not None:
+            estado[clave] = valor
+
+    return nuevo
 
 
 def nueva_sesion(dominio: str, motivo: str) -> dict:

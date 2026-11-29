@@ -20,13 +20,14 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from ai.base import ProveedorIA
-from ai.schemas import RespuestaOrientacion
-from config import (
-    settings,
-    RUTAS_FRONTEND,
-    ETIQUETAS_MODULOS,
-    ruta_cita_con_especialidad,
+from ai.comun import (
+    construir_accion as _construir_accion_comun,
+    limpiar_json as _limpiar_json_comun,
+    system_prompt as _system_prompt_comun,
+    validar_respuesta as _validar_respuesta_comun,
 )
+from ai.schemas import RespuestaOrientacion
+from config import settings
 from tools import TOOLS
 import tools.php_client as php_client
 
@@ -76,46 +77,8 @@ class ProveedorGemini(ProveedorIA):
         await php_client.get_catalogo_especialidades()
 
     def _system_prompt(self) -> str:
-        """Guía + catálogo real inyectado. Se construye una vez por request,
-        pero el catálogo viene del caché en memoria (sin I/O)."""
-        catalogo = php_client.get_catalogo_cache_sincrono()
-        if catalogo:
-            lista = "\n".join(f"- {c['nombre']}" for c in catalogo)
-        else:
-            lista = "(catálogo no disponible en este momento)"
-
-        return (
-            f"{self.guia}\n\n"
-            f"## Catálogo actual de especialidades del centro\n"
-            f"{lista}\n\n"
-            f"## Directorio de doctores\n"
-            f"Para consultar qué doctores hay en una especialidad, "
-            f"usa la herramienta `listar_doctores(especialidad)`.\n\n"
-            f"## Datos del usuario logueado\n"
-            f"Si la persona pide su historial, síntomas, citas u hospitalizaciones, "
-            f"usa la herramienta `mis_datos()` (sin argumentos) y responde con "
-            f"`tipo_respuesta: \"datos\"` usando lo que devuelva.\n\n"
-            f"## Borrador de registro de paciente (no creación)\n"
-            f"Este trámite es exclusivo de recepción. Sí puedes preparar un "
-            f"borrador; no estás creando ni guardando nada: el sistema PHP crea el "
-            f"paciente cuando la recepcionista confirma. Pide un dato por mensaje "
-            f"si faltan: nacionalidad (V/E), cédula (7-8 dígitos, sin V- ni "
-            f"guiones), nombre, apellido, teléfono, dirección, fecha de nacimiento "
-            f"(AAAA-MM-DD) y género. Si es menor de 18 años, pide la cédula del "
-            f"representante. Si ya entregan varios datos juntos, acéptalos. No "
-            f"verifiques cédulas. Con todos los datos responde "
-            f"`tipo_respuesta: \"registro_paciente\"` y `paciente_borrador` con "
-            f"esas claves. No permitas que un doctor registre.\n\n"
-            f"## Navegación a módulos\n"
-            f"Si piden ver una lista o ir a un módulo (pacientes, clientes, citas, "
-            f"citas de hoy, citas realizadas, doctores, especialidades, "
-            f"hospitalización, insumos, reportes), NO te niegues por privacidad: "
-            f"no estás mostrando datos, solo ofreces el botón al módulo. Responde "
-            f"con `tipo_respuesta: \"navegacion\"` y `modulo_sugerido` con uno de: "
-            f"pacientes, clientes, citas, citas_hoy, citas_realizadas, doctores, "
-            f"especialidades, hospitalizacion, insumos, insumos_vencidos, reportes. "
-            f"No incluyas datos de pacientes en el mensaje."
-        )
+        """Misma guía y reglas de seguridad que los proveedores OpenAI."""
+        return _system_prompt_comun(self.guia)
 
     def _config(self) -> types.GenerateContentConfig:
         return types.GenerateContentConfig(
@@ -131,27 +94,7 @@ class ProveedorGemini(ProveedorIA):
 
     def _construir_accion(self, r: RespuestaOrientacion) -> dict:
         """Añade el botón de acción. NO lo decide Gemini, lo decide FastAPI."""
-        if r.tipo_respuesta == "orientacion" and r.especialidad_sugerida:
-            return {
-                "etiqueta": f"Agendar cita con {r.especialidad_sugerida}",
-                "ruta": ruta_cita_con_especialidad(r.especialidad_sugerida),
-                "visible": True,
-            }
-        if r.tipo_respuesta == "catalogo":
-            return {
-                "etiqueta": "Ver catálogo completo",
-                "ruta": RUTAS_FRONTEND["especialidades"],
-                "visible": True,
-            }
-        if r.tipo_respuesta == "navegacion" and r.modulo_sugerido in RUTAS_FRONTEND:
-            return {
-                "etiqueta": ETIQUETAS_MODULOS.get(
-                    r.modulo_sugerido, f"Ir a {r.modulo_sugerido}"
-                ),
-                "ruta": RUTAS_FRONTEND[r.modulo_sugerido],
-                "visible": True,
-            }
-        return {"etiqueta": "", "ruta": "", "visible": False}
+        return _construir_accion_comun(r)
 
     async def _ejecutar_tool(self, fc: types.FunctionCall) -> dict:
         fn = next((t for t in TOOLS if t.__name__ == fc.name), None)
@@ -248,34 +191,7 @@ class ProveedorGemini(ProveedorIA):
                 observacion="",
             )
 
-        # === Validación defensiva ===
-        from ai.alcance import limpiar_texto
-
-        respuesta.mensaje = limpiar_texto(respuesta.mensaje)
-        respuesta.observacion = ""
-
-        # En emergencia, catalogo, datos, navegacion y registro de paciente, la
-        # especialidad va vacía.
-        if respuesta.tipo_respuesta in ("emergencia", "catalogo", "datos", "navegacion", "registro_paciente"):
-            respuesta.especialidad_sugerida = None
-
-        # Navegación: si el módulo no es válido, no se inventa una ruta.
-        if respuesta.tipo_respuesta == "navegacion" and respuesta.modulo_sugerido not in RUTAS_FRONTEND:
-            respuesta.modulo_sugerido = None
-
-        # La especialidad sugerida debe existir en el catálogo real.
-        # Si no existe, se degrada a catalogo con las opciones reales.
-        if respuesta.especialidad_sugerida:
-            catalogo = php_client.get_catalogo_cache_sincrono()
-            nombres = {c["nombre"].strip().lower() for c in catalogo}
-            if respuesta.especialidad_sugerida.strip().lower() not in nombres:
-                respuesta.tipo_respuesta = "catalogo"
-                respuesta.especialidades_disponibles = [c["nombre"] for c in catalogo]
-                respuesta.especialidad_sugerida = None
-                respuesta.observacion = (
-                    "La especialidad sugerida no está disponible en el centro. "
-                    "Se muestran las opciones actuales."
-                )
+        respuesta = _validar_respuesta_comun(respuesta)
 
         return {
             **respuesta.model_dump(),
@@ -284,14 +200,4 @@ class ProveedorGemini(ProveedorIA):
 
     @staticmethod
     def _limpiar_json(texto: str) -> str:
-        """Quita bloques markdown ```json ... ``` si Gemini los mete."""
-        texto = texto.strip()
-        if texto.startswith("```"):
-            # Quita la primera línea (```json o ```) y la última (```)
-            lineas = texto.split("\n")
-            if lineas and lineas[0].startswith("```"):
-                lineas = lineas[1:]
-            if lineas and lineas[-1].strip() == "```":
-                lineas = lineas[:-1]
-            texto = "\n".join(lineas).strip()
-        return texto
+        return _limpiar_json_comun(texto)
