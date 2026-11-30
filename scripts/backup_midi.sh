@@ -6,9 +6,10 @@
 #   - storage/midi.db con `sqlite3 .backup` (consistente en caliente).
 #   - Codigo del proyecto en tar.gz (sin .venv, cache, bases ni .env).
 #   - Git: bundle --all (incluye refs/stash), estado y parches sin commit.
-#   - .env y la unidad systemd, cifrados con gpg si BACKUP_GPG_RECIPIENT esta definido.
+#   - .env (opcional), unidad systemd y configuración de Supervisor, cifrados
+#     con gpg si BACKUP_GPG_RECIPIENT esta definido.
 #   - Huellas SHA-256 y rotacion GFS (14 diarios, 8 semanales, 6 mensuales).
-#   - Copia remota opcional con rclone.
+#   - Copia remota opcional con rclone, verificada con --checksum.
 #
 # Uso:
 #   sudo bash /ruta/al/AI-T4/scripts/backup_midi.sh
@@ -23,10 +24,18 @@
 #   SERVICE_NAME          Unidad systemd         (default: midi)
 #   RETENTION_DAYS        Dias de copias diarias (default: 14)
 #   BACKUP_DOTGIT         1 = respaldar .git entero (default: 0)
-#   RCLONE_REMOTE         Destino rclone, ej. gdrive:backups/midi (default: vacio)
+#   BACKUP_ENV            1 = incluir .env en la copia de config (default: 1)
+#   RCLONE_REMOTE         Destino rclone, ej. b2:midi-backups/midi (default: vacio)
+#   RCLONE_RETENTION_DAYS Dias a conservar en el remoto; vacio = no borrar (default: vacio)
 #   BACKUP_GPG_RECIPIENT  Clave publica gpg para cifrar config (default: vacio)
 #
 set -Eeuo pipefail
+umask 077   # los artefactos nacen 600 y los directorios 700, sin depender de chmod
+
+# cron arranca con un PATH minimo (/usr/bin:/bin) y rclone suele vivir en
+# /usr/local/bin. Se fija un PATH explicito para que el script funcione igual
+# a mano que programado.
+export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:${PATH:-}"
 
 APP_DIR="${APP_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 BACKUP_DIR="${BACKUP_DIR:-/www/backup/midi}"
@@ -34,7 +43,9 @@ DB_PATH="${DB_PATH:-$APP_DIR/storage/midi.db}"
 SERVICE_NAME="${SERVICE_NAME:-midi}"
 RETENTION_DAYS="${RETENTION_DAYS:-14}"
 BACKUP_DOTGIT="${BACKUP_DOTGIT:-0}"
+BACKUP_ENV="${BACKUP_ENV:-1}"
 RCLONE_REMOTE="${RCLONE_REMOTE:-}"
+RCLONE_RETENTION_DAYS="${RCLONE_RETENTION_DAYS:-}"
 LOCK_FILE="/tmp/midi-backup.lock"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 LOG="$BACKUP_DIR/backup.log"
@@ -118,12 +129,60 @@ else
   log "ADVERTENCIA: no hay .git en $APP_DIR; se omite el respaldo Git"
 fi
 
-# 3. Configuracion sensible: .env y unidad systemd.
+# 3. Configuracion sensible: .env, unidad systemd y Supervisor.
+#    El componente puede correr bajo systemd (midi.service) o bajo Supervisor
+#    (plugin de aaPanel); se respalda lo que exista, sin fallar si falta uno.
 CONFIG_TMP="$BACKUP_DIR/config/config-$STAMP"
 mkdir -p "$CONFIG_TMP"
-cp "$APP_DIR/.env" "$CONFIG_TMP/.env" 2>/dev/null || log "ADVERTENCIA: no se pudo copiar $APP_DIR/.env"
-cp "/etc/systemd/system/$SERVICE_NAME.service" "$CONFIG_TMP/$SERVICE_NAME.service" 2>/dev/null \
-  || log "ADVERTENCIA: no se encontro la unidad $SERVICE_NAME.service"
+
+if [ "$BACKUP_ENV" = "1" ]; then
+  cp "$APP_DIR/.env" "$CONFIG_TMP/.env" 2>/dev/null || log "ADVERTENCIA: no se pudo copiar $APP_DIR/.env"
+else
+  log "AVISO: BACKUP_ENV=0; el .env no se respalda (las claves se guardan fuera del VPS)"
+fi
+
+if [ -f "/etc/systemd/system/$SERVICE_NAME.service" ]; then
+  cp "/etc/systemd/system/$SERVICE_NAME.service" "$CONFIG_TMP/$SERVICE_NAME.service"
+  log "Unidad systemd OK: $SERVICE_NAME.service"
+else
+  log "AVISO: no existe /etc/systemd/system/$SERVICE_NAME.service (normal si corre bajo Supervisor)"
+fi
+
+mkdir -p "$CONFIG_TMP/supervisor"
+SUPERVISOR_ENCONTRADO=0
+# aaPanel guarda los programas en plugin/supervisor/profile/*.ini y el demonio
+# en /etc/supervisor. Se copian solo *.ini, *.conf y *.pid para no arrastrar
+# los logs del plugin (hasta 2 MB por programa).
+for d in /etc/supervisor /etc/supervisord.d \
+         /www/server/panel/plugin/supervisor \
+         /www/server/panel/plugin/supervisor/profile; do
+  [ -d "$d" ] || continue
+  find "$d" -maxdepth 2 -type f \( -name '*.ini' -o -name '*.conf' -o -name '*.pid' \) -print0 2>/dev/null |
+    while IFS= read -r -d '' f; do
+      rel="${f#/}"
+      mkdir -p "$CONFIG_TMP/supervisor/$(dirname "$rel")"
+      cp "$f" "$CONFIG_TMP/supervisor/$rel" 2>/dev/null || true
+    done
+  SUPERVISOR_ENCONTRADO=1
+done
+
+# supervisorctl puede no estar en PATH si el plugin de aaPanel usa su propio venv.
+SUPERVISORCTL=""
+for c in supervisorctl /www/server/panel/pyenv/bin/supervisorctl /usr/bin/supervisorctl; do
+  if command -v "$c" >/dev/null 2>&1; then
+    SUPERVISORCTL="$c"
+    break
+  fi
+done
+
+if [ -n "$SUPERVISORCTL" ]; then
+  "$SUPERVISORCTL" status > "$CONFIG_TMP/supervisor-status.txt" 2>&1 || true
+  log "Supervisor OK: configuracion y estado copiados ($SUPERVISORCTL)"
+elif [ "$SUPERVISOR_ENCONTRADO" = "1" ]; then
+  log "Supervisor OK: configuracion copiada, sin supervisorctl para el estado en vivo"
+else
+  log "AVISO: no se encontro configuracion de Supervisor"
+fi
 
 tar -C "$BACKUP_DIR/config" -czf "$CONFIG_TMP.tar.gz" "$(basename "$CONFIG_TMP")"
 chmod 600 "$CONFIG_TMP.tar.gz" 2>/dev/null || true
@@ -154,14 +213,35 @@ CHECKSUMS="$BACKUP_DIR/checksums-$STAMP.sha256"
 chmod 600 "$CHECKSUMS" 2>/dev/null || true
 log "Huellas SHA-256 OK: $CHECKSUMS"
 
-# 5. Copia fuera del VPS, opcional.
+# 5. Copia fuera del VPS, opcional. Cada artefacto se copia de forma explicita
+#    (no se usa un include global) y --checksum verifica el contenido.
+REMOTO_ESTADO="omitido"
 if [ -n "$RCLONE_REMOTE" ] && command -v rclone >/dev/null 2>&1; then
-  rclone copy "$BACKUP_DIR" "$RCLONE_REMOTE" \
-    --include "**/$STAMP*" \
-    --log-file "$LOG" \
-    --log-level INFO
-  log "Copia remota OK: $RCLONE_REMOTE"
+  REMOTO_ESTADO="ok"
+  log "Copia remota iniciada: $RCLONE_REMOTE"
+  copiar_remoto() {
+    if ! rclone copy "$1" "$2" --include "$3" --checksum; then
+      REMOTO_ESTADO="fallo"
+      log "ERROR: fallo al copiar $3 a $2"
+    fi
+  }
+  copiar_remoto "$BACKUP_DIR/db"     "$RCLONE_REMOTE/db"     "midi-$STAMP.db.gz"
+  copiar_remoto "$BACKUP_DIR/files"  "$RCLONE_REMOTE/files"  "project-$STAMP.tar.gz"
+  copiar_remoto "$BACKUP_DIR/config" "$RCLONE_REMOTE/config" "config-$STAMP.tar.gz*"
+  copiar_remoto "$BACKUP_DIR/git"    "$RCLONE_REMOTE/git"    "*$STAMP*"
+  copiar_remoto "$BACKUP_DIR"        "$RCLONE_REMOTE"        "checksums-$STAMP.sha256"
+
+  if [ "$REMOTO_ESTADO" = "ok" ]; then
+    log "Copia remota OK: $RCLONE_REMOTE"
+  fi
+
+  if [ -n "$RCLONE_RETENTION_DAYS" ]; then
+    rclone delete "$RCLONE_REMOTE" --min-age "${RCLONE_RETENTION_DAYS}d" \
+      || log "ADVERTENCIA: fallo la retencion remota"
+    log "Retencion remota aplicada: ${RCLONE_RETENTION_DAYS} dias"
+  fi
 elif [ -n "$RCLONE_REMOTE" ]; then
+  REMOTO_ESTADO="fallo"
   log "ADVERTENCIA: RCLONE_REMOTE definido pero rclone no esta instalado"
 fi
 
@@ -199,5 +279,10 @@ find "$BACKUP_DIR/git"     -type f                          -mtime +"$RETENTION_
 find "$BACKUP_DIR"         -maxdepth 1 -type f -name 'checksums-*.sha256' -mtime +"$RETENTION_DAYS" -delete
 find "$BACKUP_DIR/weekly"  -type f -mtime +56  -delete 2>/dev/null || true
 find "$BACKUP_DIR/monthly" -type f -mtime +190 -delete 2>/dev/null || true
+
+if [ "$REMOTO_ESTADO" = "fallo" ]; then
+  log "Backup local terminado, pero la copia remota fallo"
+  exit 1
+fi
 
 log "Backup terminado"

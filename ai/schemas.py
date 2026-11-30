@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import Literal
+from typing import Any, Literal
 
 
 class AccionSugerida(BaseModel):
@@ -41,3 +41,7 @@ class RespuestaOrientacion(BaseModel):
     # Borrador de paciente para el tipo "registro_paciente". El navegador lo
     # confirma y llama a /Pacientes/guardarDesdeChatbot; FastAPI no escribe.
     paciente_borrador: dict | None = None
+    # Propuesta de dominio para el aprendizaje automático. Solo se usa en el
+    # cierre del flujo general; no se devuelve al cliente ni se guarda como JSON.
+    # `Any` evita que un bloque malformado tumbe toda la respuesta del cierre.
+    dominio_aprendido: Any = None

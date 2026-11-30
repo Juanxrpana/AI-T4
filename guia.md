@@ -231,9 +231,15 @@ HTML.
   "recomendacion": "",
   "observacion": "",
   "modulo_sugerido": "pacientes | citas | doctores | ... | null",
-  "paciente_borrador": null
+  "paciente_borrador": null,
+  "dominio_aprendido": null
 }
 ```
+
+`dominio_aprendido` solo se llena cuando el sistema pide el cierre de una
+entrevista general y el cuadro no corresponde a un dominio conocido. Lleva
+`nombre`, `especialidad`, `palabras_clave` y `senal_alarma`. En cualquier otra
+respuesta debe quedar `null`.
 
 Recuerda: `mensaje`, `pregunta_aclaratoria`, `recomendacion` y `observacion`
 deben ser solo texto plano. No uses tablas, viñetas, negritas, encabezados ni

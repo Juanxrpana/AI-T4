@@ -15,12 +15,12 @@
 | Programador | `cron` del sistema operativo, gestionado desde aaPanel | No depende de que la aplicación esté sana y sobrevive a sus reinicios | POSIX.1-2017 (crontab); ISO/IEC 27001:2022 A.8.13 |
 | SQLite `midi.db` | Total, diario, en caliente con `sqlite3 .backup` | 176 KB, restauración en segundos, no existe incremental nativo | NIST SP 800-34 Rev.1 |
 | Código MIDI + `knowledge/` | Total diario con exclusiones (parcial selectivo) | Se reconstruye de Git, pero se respalda lo no versionado | A.8.13; minimización de datos |
-| `.env` y unidad `systemd` | Total diario, cifrado | Sin claves el servicio no arranca y no están en Git | A.8.24 (criptografía) |
+| `.env` y conf. del gestor del servicio | Total diario y **opcional** (`BACKUP_ENV`), cifrado si se incluye | Sin claves el servicio no arranca; se gestionan como secreto aparte | A.8.24 (criptografía) |
 | MariaDB del PHP | Total diario + `binlog` para punto en el tiempo | Es la fuente de verdad clínica | NIST SP 800-34 §3.2 |
 | Sitio PHP | Total diario | Tamaño pequeño y restauración simple | A.8.13 |
 | Frecuencia | Diaria, 02:00 / 02:30 / 03:00 | RPO exigido de 24 h y ventana de bajo tráfico | BIA (ISO 22301) |
 | Retención | 14 diarios / 8 semanales / 6 mensuales (GFS) | Cubre error operativo, corrupción latente y auditoría académica | ISO 15489-1; A.8.13 |
-| Copia externa | `rclone` o snapshot del proveedor (3-2-1) | Un backup en el mismo disco no es un backup | CISA/US-CERT |
+| Copia externa | rclone cifrado a Cloudflare R2 | Un backup en el mismo disco no es un backup | CISA/US-CERT |
 | Verificación | `integrity_check`, `foreign_key_check`, SHA-256 y restauración mensual | A.8.13 exige **probar** el respaldo, no solo generarlo | A.8.13; NIST CP-9(1) |
 
 ## 1. Activos, criticidad y RPO/RTO
@@ -33,7 +33,7 @@ Método: análisis de impacto al negocio (BIA) según ISO/IEC 22301:2019 y NIST 
 | Sitio PHP | Código, módulos, vistas | Alto | 24 h | 2 h | Reproducible desde Git, pero producción puede tener cambios sin commit. |
 | SQLite `storage/midi.db` | `sesiones`, `mensajes`, `memoria`, `auditoria`, KB aprendida | **Medio-alto** | 24 h | 1 h | **No** contiene la historia clínica: MIDI lee por HTTP y no escribe en la base del CEM. |
 | Código MIDI + `knowledge/` | FastAPI, reglas, conocimiento curado | Alto | 24 h | 2 h | Versionado en Git; el bundle cubre ramas, `stash` y cambios sin commit. |
-| `.env` + `midi.service` | Claves de IA, URL del PHP, unidad systemd | **Crítico** | 24 h | 30 min | No están en Git; sin ellas el servicio no arranca o queda abierto. |
+| `.env` + conf. del gestor (`supervisor` o `midi.service`) | Claves de IA, URL del PHP, arranque del servicio | **Crítico** | 24 h | 30 min | No están en Git; si no se incluyen en el respaldo, la copia vive en el gestor de contraseñas |
 
 > **Consecuencia de diseño:** el RPO de 24 h es defendible porque el activo clínico no vive en MIDI. Lo único irreemplazable de `midi.db` son los ejemplos aprendidos (`dominio_ejemplo`, máximo 50 por dominio) y la auditoría append-only. Perder 24 h implica reenseñar ejemplos acotados y abrir un hueco de trazabilidad, no perder historia clínica. Si la auditoría se vuelve requisito formal, la misma tarea pasa a horaria sin tocar el script.
 
@@ -187,9 +187,9 @@ La retención no es solo técnica: ISO 15489-1 y A.8.13 piden que la retención 
 
 | Propiedad | Cómo se cumple | Estado |
 |---|---|---|
-| **3** copias | Producción + `/www/backup/midi` + destino remoto | 2 de 3 (falta `RCLONE_REMOTE`) |
-| **2** medios | Disco del VPS + almacenamiento remoto (objeto/rclone) | Pendiente el segundo medio |
-| **1** fuera del sitio | rclone a nube o snapshot del proveedor | Pendiente |
+| **3** copias | Producción + `/www/backup/midi` + Cloudflare R2 | 2 de 3 (falta configurar R2) |
+| **2** medios | Disco del VPS + almacenamiento remoto de R2 | Pendiente de configurar |
+| **1** fuera del sitio | rclone cifrado a R2 (proveedor distinto del VPS) | Pendiente de configurar |
 | **1** inmutable / offline | Object lock o versionado en el destino, o copia desconectada | Pendiente |
 | **0** errores | `integrity_check`, `foreign_key_check`, SHA-256 y restauración mensual | Implementado salvo la restauración mensual, que aún no se ejecuta en el VPS |
 
@@ -207,7 +207,7 @@ Cifrado y acceso:
 4. **`binlog` de MariaDB no verificado.** Sin él, el RPO de MariaDB es 24 h, no 15 min.
 5. **Estado Git cambiante.** El script avisa si encuentra conflictos sin resolver (`UU`). Al 2026-11-29 no hay marcadores de conflicto en el árbol, pero el repositorio tiene cambios sin commitear; el bundle y los parches los cubren, y aun así conviene commitear antes de la demo.
 6. **El `.env` contiene claves reales** (`OPENCODE_API_KEY`, `GEMINI_API_KEY`). Si alguna copia salió sin cifrar, hay que rotarlas, no solo borrarlas.
-7. **Root por SSH.** El respaldo corre como root; conviene migrar a un usuario con `sudo` (06 §8).
+7. **Procesos con demasiados privilegios.** El backup corre como root, y el programa `chatbotfastapi` de Supervisor tiene `user=root` pese a que los documentos piden `www`. Migrar a un usuario con `sudo` y cambiar `user=root` por `user=www` (06 §8).
 
 ## 9. Anexo: equivalencia entre aaPanel y cron
 

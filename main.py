@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 import ai.cuestionario as cuestionario
+import ai.dominios as aprendizaje
 import ai.embeddings as embeddings
 import ai.confianza as motor_confianza
 import ai.evidencia as motor_evidencia
@@ -22,7 +23,7 @@ import tools.php_client as php_client
 from ai import crear_proveedor
 from config import settings, ruta_cita_con_especialidad, RUTAS_FRONTEND
 from storage import init_db
-from storage import auditoria, conocimiento, evidencia, memoria, propuestas, sesiones, validaciones
+from storage import auditoria, conocimiento, dominios_aprendidos, evidencia, memoria, propuestas, sesiones, validaciones
 from storage.db import conectar as conectar_db, unidad_de_trabajo
 
 logging.basicConfig(
@@ -420,6 +421,26 @@ async def _finalizar(estado: dict, usuario: dict) -> dict:
     if not respuesta.get("recomendacion") and candidata:
         respuesta["recomendacion"] = f"Agendar una cita con {candidata} para valoración."
 
+    # La especialidad del dominio puede no existir en el catálogo del centro.
+    # Se recomienda igual, pero la cita se agenda con la especialidad general.
+    reales = [e for e in (cfg.get("especialidades") or []) if e]
+    if reales and respuesta.get("tipo_respuesta") != "emergencia":
+        real = reales[0]
+        disponibles = {
+            motor_evidencia.normalizar(c.get("nombre", "")) for c in catalogo
+        }
+        if motor_evidencia.normalizar(real) not in disponibles:
+            aviso = (
+                f"Se recomienda valoración por {real}, que no está disponible "
+                "en el centro; la cita se agenda con la especialidad general."
+            )
+            respuesta["recomendacion"] = " ".join(
+                filter(
+                    None,
+                    [(respuesta.get("recomendacion") or "").strip(), aviso],
+                )
+            )
+
     respuesta["accion_sugerida"] = _accion(respuesta.get("especialidad_sugerida"))
     respuesta["pregunta_activa"] = ""
     respuesta["pregunta_aclaratoria"] = ""
@@ -482,6 +503,15 @@ async def _flujo_cuestionario(consulta: str, estado: dict, usuario: dict) -> dic
 async def _flujo_general(consulta: str, historial_previo: list[dict], estado: dict) -> dict:
     """Flujo con Gemini para síntomas fuera de los dominios del cuestionario."""
     usadas = int(estado.get("preguntas_generales", 0))
+    estado.setdefault("motivo_general", (consulta or "").strip())
+
+    # La respuesta actual contesta la pregunta anterior del flujo general.
+    pendiente = estado.get("pregunta_general_pendiente")
+    if pendiente:
+        estado.setdefault("qa_general", []).append(
+            {"pregunta": pendiente, "respuesta": (consulta or "").strip()}
+        )
+        estado["pregunta_general_pendiente"] = None
 
     if usadas >= MAX_PREGUNTAS_GENERAL:
         return await _cierre_general(consulta, historial_previo, estado)
@@ -491,6 +521,11 @@ async def _flujo_general(consulta: str, historial_previo: list[dict], estado: di
     if respuesta.get("tipo_respuesta") == "aclaracion":
         usadas += 1
         estado["preguntas_generales"] = usadas
+        estado["pregunta_general_pendiente"] = (
+            respuesta.get("pregunta_aclaratoria")
+            or respuesta.get("pregunta_activa")
+            or ""
+        )
         # Se reserva el 100% para el cierre.
         respuesta["progreso"] = min(90, int(round(100 * usadas / MAX_PREGUNTAS_GENERAL)))
     elif respuesta.get("tipo_respuesta") != "fuera_de_alcance":
@@ -505,7 +540,15 @@ async def _cierre_general(consulta: str, historial_previo: list[dict], estado: d
         "CIERRE DE CONSULTA. No hagas más preguntas. Con la conversación previa y "
         f"esta última respuesta (\"{consulta}\"), entrega la orientación final: "
         "especialidad del catálogo, posibles asociaciones, a descartar y pruebas "
-        "sugeridas. Si no hay una especialidad clara, responde tipo catalogo."
+        "sugeridas. Si no hay una especialidad clara, responde tipo catalogo. "
+        "Además, si el cuadro no corresponde a ningún dominio ya conocido, agrega "
+        "el objeto \"dominio_aprendido\" con estas claves: \"nombre\" (entidad "
+        "clínica breve en español, por ejemplo \"Dolor de garganta\"), "
+        "\"especialidad\" "
+        "(especialidad médica real que corresponda, aunque el centro no la tenga "
+        "registrada), \"palabras_clave\" (de 2 a 6 frases que usaría el paciente) "
+        "y \"senal_alarma\" (de 0 a 6). No inventes un dominio si el cuadro es "
+        "vago o no es clínico."
     )
 
     try:
@@ -703,6 +746,10 @@ async def orientar(
     finally:
         php_client.usuario_actual.reset(token_usuario)
 
+    # El bloque de aprendizaje es interno: se extrae antes del saneado para que
+    # no se devuelva al cliente ni se guarde como JSON en el turno.
+    bloque_aprendizaje = respuesta.pop("dominio_aprendido", None)
+
     respuesta = _sanear_salida(respuesta)
     respuesta = guard.sanitizar_respuesta(respuesta)
 
@@ -781,6 +828,26 @@ async def orientar(
     }
     latencia = int((time.perf_counter() - t0) * 1000)
 
+    # Aprendizaje automático: solo al cerrar una entrevista general, no un
+    # cuestionario de dominio, y con los filtros de `ai.dominios`.
+    candidato_dominio = None
+    if bloque_aprendizaje and not estado.get("dominio"):
+        try:
+            candidato_dominio = aprendizaje.construir_candidato(
+                estado,
+                {**respuesta, "dominio_aprendido": bloque_aprendizaje},
+                cuestionario.dominios(),
+                await dominios_aprendidos.config(),
+            )
+        except Exception:
+            logger.exception("No se pudo evaluar el dominio aprendido")
+        if candidato_dominio:
+            estado["dominios_aprendidos"] = (
+                int(estado.get("dominios_aprendidos", 0)) + 1
+            )
+
+    dominio_id_aprendido = None
+
     try:
         async with unidad_de_trabajo() as db:
             await sesiones.guardar_estado(session_id, estado, db=db)
@@ -813,6 +880,19 @@ async def orientar(
                 modelo=getattr(proveedor, "nombre_modelo", settings.MODELO_GEMINI),
                 catalogo_nombre=especialidad,
             )
+
+            if candidato_dominio:
+                try:
+                    dominio_id_aprendido = await dominios_aprendidos.registrar(
+                        candidato_dominio,
+                        consulta_id=consulta["id"],
+                        evidencia_turno_id=evidencia_id,
+                        generado_por=usuario["id"],
+                        confianza=confianza_total,
+                        db=db,
+                    )
+                except Exception:
+                    logger.exception("No se pudo guardar el dominio aprendido")
 
             if revision:
                 await evidencia.crear_validacion(
@@ -875,6 +955,14 @@ async def orientar(
             503,
             "No se pudo guardar el turno; reintenta con el mismo peticion_id",
         )
+
+    if candidato_dominio and dominio_id_aprendido:
+        logger.info(
+            "Dominio aprendido: %s (%s)",
+            candidato_dominio["clave"],
+            candidato_dominio["nombre"],
+        )
+        await dominios_aprendidos.publicar(candidato_dominio)
 
     try:
         await auditoria.relay_auditoria()
@@ -1131,6 +1219,34 @@ async def aprender_conocimiento(
         "pendiente": len(creadas),
         "propuestas": creadas,
     }
+
+
+@app.get("/dominios/aprendidos")
+async def ver_dominios_aprendidos(
+    limite: int = 100,
+    x_api_key: str | None = Header(default=None),
+):
+    """Lista los dominios creados automáticamente desde conversaciones."""
+    verificar_api_key(x_api_key)
+    return await dominios_aprendidos.listar(limite)
+
+
+@app.post("/dominios/{clave}/revertir")
+async def revertir_dominio_aprendido(
+    clave: str,
+    request: Request,
+    x_api_key: str | None = Header(default=None),
+):
+    """Desactiva un dominio aprendido y republica la KB."""
+    verificar_api_key(x_api_key)
+    usuario = _datos_usuario(request)
+    if (usuario.get("rol") or "").strip().lower() != "superadmin":
+        raise HTTPException(403, "Solo el superusuario puede revertir dominios")
+
+    ok = await dominios_aprendidos.revertir(clave, usuario.get("id") or "sistema")
+    if not ok:
+        raise HTTPException(404, "Dominio aprendido no encontrado")
+    return {"ok": True, "clave": clave}
 
 
 @app.get("/memoria/similares")
