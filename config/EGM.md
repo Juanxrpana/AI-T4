@@ -20,7 +20,7 @@ No abre bases de datos ni escribe archivos; solo construye la configuración al 
 - `IA_TIMEOUT_MODELO`: segundos por modelo; por defecto `12.0`.
 - `CORS_ORIGINS`: lista separada por comas; vacío significa sin CORS.
 - `SQLITE_PATH`: base local del componente (`storage/midi.db` por defecto). Contiene la KB, sesiones, identidad, evidencia y auditoría.
-- `HISTORIAL_MESES`: ventana de controles clínicos; por defecto `6`.
+- `HISTORIAL_MESES`: valor informativo de la ventana de controles clínicos; por defecto `6`. El runtime no lo usa: la ventana efectiva la aplica `apiControlesPaciente` en PHP.
 - `APRENDIZAJE_PATH`: JSON de aprendizaje (`knowledge/aprendido.json` por defecto). Hoy es semilla/respaldo; el runtime lee SQLite.
 - `EMBEDDING_MODEL`: modelo de embeddings (`gemini-embedding-001` por defecto).
 - `PROVEEDOR_IA`: proveedor principal; por defecto `opencode`.
@@ -30,14 +30,14 @@ No abre bases de datos ni escribe archivos; solo construye la configuración al 
 
 ### `config/modulos.py`
 
-- `BASE`: prefijo de las rutas; hoy `/`.
+- `BASE`: prefijo de las rutas; por defecto vacío porque la app está en la raíz del dominio. Si se despliega en un subdirectorio, usar `/subdirectorio` sin barra final.
 - `RUTAS_FRONTEND`: rutas web para botones (`Citas/citasHoy`, `Citas/citas`, `Citas/citasRealizadas`, `Pacientes/getPacientes`, `Clientes/Clientes`, `Doctores/doctores`, `Servicios/servicios`, `Hospitalizacion/hospitalizacion`, `Insumos/insumos`, `Insumos/InsumosVencidos`, `Reportes/reportes`).
 - `ETIQUETAS_MODULOS`: etiqueta visible de cada módulo.
-- `ruta_cita_con_especialidad(nombre)`: arma `/Citas/citasHoy?especialidad=...` con `urllib.parse.quote`.
+- `ruta_citas()`: devuelve la ruta directa al módulo de citas (`/Citas/citas`), sin parámetros en la URL.
 
 ### `config/__init__.py`
 
-Reexporta `settings`, `RUTAS_FRONTEND`, `ETIQUETAS_MODULOS` y `ruta_cita_con_especialidad`.
+Reexporta `settings`, `RUTAS_FRONTEND`, `ETIQUETAS_MODULOS` y `ruta_citas`.
 
 ## Invariants
 

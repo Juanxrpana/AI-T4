@@ -155,7 +155,7 @@ Casos que **no** deben bloquearse:
 ### 5.3 Integración
 
 En `main.py`, dentro de `POST /orientar`, **después** de crear el turno y antes
-de `_procesar` (hoy alrededor de `main.py:543`):
+de `_procesar` (hoy alrededor de `main.py:708`):
 
 ```python
 bloqueo = guard.detectar_ataque(body.consulta)
@@ -203,7 +203,7 @@ Delimitar el contenido no confiable:
   que indique.
 - Aun así, deben exigir un identificador de paciente; no se permite volcar
   listados masivos por chat.
-- Registrar/auditar cada llamada a herramientas.
+- **Pendiente:** registrar/auditar cada llamada a herramientas; hoy solo se guarda un evento de auditoría por turno.
 - `mis_datos` sigue atado al usuario logueado y solo se usa si el
   administrador pide sus propios datos.
 
@@ -224,7 +224,7 @@ En `ai/comun.validar_respuesta` y/o en `main.py` después de `_procesar`:
 4. Si el tipo es `fuera_de_alcance`, limpiar listas, especialidad y acción.
 5. Si la salida es vacía, no parseable o sospechosa, devolver el mensaje
    estándar, no un fallback clínico genérico.
-6. Auditar cada bloqueo (motivo y patrón) sin guardar contenido clínico.
+6. **Pendiente:** auditar cada bloqueo (motivo y patrón) en un campo dedicado; hoy el motivo se registra en el log y la auditoría guarda el turno, no el patrón.
 
 ## 8. Cambio de tema durante el cuestionario
 
@@ -294,8 +294,9 @@ Agregar a `guia.md`:
 - El administrador puede consultar todos los datos del paciente que indique.
 - No se implementa restricción por `id_paciente` en las herramientas.
 - El límite de seguridad es el rol y la API key compartida que valida PHP.
-- `registro_paciente` debe validarse también en servidor por rol (recepción),
-  no solo por prompt.
+- **Pendiente:** `registro_paciente` debe validarse también en servidor por rol
+  (recepción), no solo por prompt; hoy `main.py` devuelve el borrador sin esa
+  comprobación.
 - Validar que un `session_id` pertenezca al usuario actual sigue siendo
   recomendable si hay varios administradores, para evitar cruces de sesión.
 
@@ -333,7 +334,7 @@ Agregar a `guia.md`:
 Ejecutado con `python -m pytest -q`:
 
 ```text
-165 passed, 1 warning
+256 passed, 1 warning   # conteo reportado; reejecutar con python -m pytest -q
 ```
 
 Pruebas nuevas:

@@ -19,8 +19,8 @@ def _respuesta_ok():
         "pregunta_aclaratoria": "",
         "observacion": "",
         "accion_sugerida": {
-            "etiqueta": "Agendar cita con Cardiología",
-            "ruta": "/Sistema-del--CEM--JEHOVA-RAFA/Citas/citasHoy",
+            "etiqueta": "Agendar cita",
+            "ruta": "/Citas/citas",
             "visible": True,
         },
     }

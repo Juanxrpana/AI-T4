@@ -39,7 +39,12 @@ API_KEY_COMPARTIDA=una_cadena_larga_y_aleatoria
 
 > `PHP_BASE_URL` se usa para que MIDI consulte `/Api/apiEspecialidades`,
 > `/Api/apiDatosUsuario/...`, etc. Como el sistema ahora se sirve en la raíz,
-> **no** debe incluir el prefijo del proyecto.
+> **no** debe incluir el prefijo del proyecto. El valor por defecto de
+> `config/settings.py` conserva el prefijo heredado, así que el `.env` del host
+> debe sobrescribirlo.
+>
+> En esta copia no existe `.env.example`; usa el bloque anterior como plantilla
+> y no versiones el `.env` real.
 
 ## 4. Instalar como servicio
 
@@ -105,8 +110,9 @@ tail -n 100 /www/wwwlogs/cemjr.duckdns.org-error_log
 
 ## Notas
 
-- El servicio escribe `storage/midi.db` (SQLite) y `knowledge/aprendido.json`.
-  El usuario del servicio (`www`) debe poder escribir esas carpetas (el script
-  hace `chown`).
+- El servicio escribe `storage/midi.db` (SQLite) y las tablas de conocimiento.
+  Los archivos de `knowledge/` son semilla de migración y respaldo de arranque;
+  el runtime no los reescribe. El usuario del servicio (`www`) debe poder
+  escribir `storage/` (el script hace `chown`).
 - Si cambias el puerto, actualiza también `IA_API_URL` en el `.env` de CEMJR.
 - No abras el puerto 8000 en el firewall: debe quedar solo en `127.0.0.1`.

@@ -25,6 +25,14 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 - `construir_ficha(estado, contexto, catalogo, recuerdos=None)`: prompt clínico de cierre.
 - `aprender_ejemplo(dominio, frase)` y `aprender_palabras(dominio, palabras)`: escriben en SQLite vía `storage.conocimiento`; no se llaman automáticamente desde `/orientar`.
 - `listar_aprendido()`: elementos con `origen = 'aprendido'`.
+- `es_cambio_de_tema(estado, consulta)` y `reiniciar_estado(estado, consulta)`: detectan un cambio de tema durante el cuestionario y reinician el estado conservando paciente/contexto cuando corresponde.
+- `resumen_contexto(contexto)`: convierte controles y patologías en el resumen que se guarda en memoria y se usa en la ficha.
+
+### `ai/dominios.py`
+
+- `construir_candidato(estado, respuesta, dominios, config, diagnostico=None)`: al cerrar una entrevista general, decide si la conversación permite crear un dominio nuevo. Acepta `orientacion`, `derivar` o `catalogo` como cierre clínico; exige motivo clínico, al menos `min_preguntas` respuestas, nombre, especialidad, palabras clave y que no duplique la cobertura de un dominio existente. `diagnostico` devuelve el motivo del rechazo para el log.
+- `tokens_clinicos(texto)`, `cobertura(candidato, vocabulario)`, `clave_desde(nombre)`, `buscar_duplicado(candidato, dominios, umbral)`: helpers deterministas del aprendizaje.
+- El candidato se persiste en `storage/dominios_aprendidos.py` (tablas normales de la KB + `dominio_aprendido`), no en JSON.
 
 ### `ai/evidencia.py`
 
@@ -76,7 +84,7 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 ### `ai/schemas.py`
 
 - `AccionSugerida`: etiqueta, ruta y visibilidad.
-- `RespuestaOrientacion`: tipo, mensaje, especialidad, listas clínicas, módulo, acción y campos de paciente.
+- `RespuestaOrientacion`: tipo, mensaje, especialidad, listas clínicas, módulo, acción y campos de paciente. El tipo `dominios` es informativo y devuelve la lista de dominios activos en `dominios_disponibles`; los tipos `catalogo` y `dominios` no llevan especialidad.
 - El `Literal` de `tipo_respuesta` incluye `fuera_de_alcance`.
 
 ## Invariants
@@ -84,7 +92,7 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 - **KB desde SQLite.** `cuestionario.dominios()` no lee JSON en runtime; si la base no tiene KB, usa el JSON solo como respaldo de arranque.
 - **Detección determinista.** La negación es por cláusula; dos marcadores (doble negación) no niegan. El umbral de ejemplo es `0.60`.
 - **Candidatos estables.** `detectar_candidatos` ordena por score y conserva el orden de la KB en empates.
-- **Sin aprendizaje implícito.** `main._procesar` ya no llama a `aprender_ejemplo`; las frases nuevas entran como propuestas. Las funciones `aprender_*` quedan para uso explícito/compatibilidad y escriben SQLite.
+- **Aprendizaje en dos rutas.** `main._procesar` no llama a `aprender_ejemplo` en cada turno; las frases y palabras manuales entran como propuestas revisables. Al cerrar el flujo general, `ai/dominios.py` puede construir un dominio completo y `storage/dominios_aprendidos.py` lo registra y publica; `POST /dominios/{clave}/revertir` lo desactiva. Las funciones `aprender_*` quedan para uso explícito/compatibilidad y escriben SQLite.
 - **Alcance y seguridad en dos capas.** `ai/alcance.py` clasifica temas benignos fuera de la consulta médica y devuelve `aclaracion`; `ai/guard.py` bloquea ataques antes del LLM y devuelve `fuera_de_alcance`. `main._procesar` usa `guard.detectar_ataque` antes de `alcance.clasificar` y `guard.detectar_benigno` para formatos o temas técnicos que `alcance` no cubre.
 - **Dos tipos de rechazo.** `fuera_de_alcance` usa el mensaje estándar y no explica el motivo; `aclaracion` usa el mensaje por categoría y pide el motivo médico. La salida final pasa por `guard.sanitizar_respuesta`; una fuga del prompt, código o formato prohibido degrada a `fuera_de_alcance`.
 - **Sin razonamiento visible.** `validar_respuesta` y Gemini limpian `mensaje` y dejan `observacion` vacío salvo el aviso de catálogo.
@@ -99,6 +107,7 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 
 - Llamadas HTTP a proveedores de IA y a Gemini para embeddings.
 - Lectura/escritura de SQLite vía `storage.conocimiento` cuando se usan funciones de aprendizaje.
+- Escritura de dominios aprendidos y de `dominio_aprendido` al cerrar una entrevista general que pasa los filtros.
 - Caché de la KB en `storage.conocimiento` y cliente de embeddings en `ai.embeddings`.
 - Logs de errores de proveedor y de embeddings.
 - Sin escritura en MySQL, sin archivos clínicos y sin correo.
@@ -106,5 +115,5 @@ La KB curada vive en SQLite. `knowledge/dominios.json` y `knowledge/aprendido.js
 ## Verification
 
 - Run: `python -m pytest -q`
-- Pruebas específicas: `tests/test_evidencia_engine.py`, `tests/test_alarma.py`, `tests/test_confianza.py`, `tests/test_aprendizaje.py`, `tests/test_proveedores.py`, `tests/test_alcance.py`, `tests/test_alcance_api.py`, `tests/test_guard.py`, `tests/test_guard_api.py`.
+- Pruebas específicas: `tests/test_evidencia_engine.py`, `tests/test_alarma.py`, `tests/test_confianza.py`, `tests/test_aprendizaje.py`, `tests/test_dominios_aprendidos.py`, `tests/test_cambio_tema.py`, `tests/test_proveedores.py`, `tests/test_alcance.py`, `tests/test_alcance_api.py`, `tests/test_guard.py`, `tests/test_guard_api.py`.
 - Nota: las pruebas de proveedores usan dobles; no requieren una clave real de Gemini.

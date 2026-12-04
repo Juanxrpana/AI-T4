@@ -345,6 +345,24 @@ Los siguientes registros documentan intervenciones realizadas sobre el proyecto.
 | Fecha y firma del técnico | ______________________________ |
 | Documento actualizado | src/config/Rutas.php, index.php, .htaccess, README.md |
 
+### Registros MIDI (M-009 a M-012)
+
+Estos registros cubren el componente inteligente y complementan los M-001 a M-008 del sistema PHP. Se documentan aquí para que el plan de mantenimiento no quede limitado al sistema de gestión.
+
+| Código | Tipo | Contenido | Evidencia | Estado |
+|---|---|---|---|---|
+| **M-009** | Correctivo/preventivo de seguridad | Dos capas `alcance`/`guard`, rechazo estándar, saneado de salida y pruebas adversarias. | `ai/alcance.py`, `ai/guard.py`, `tests/test_guard.py`, `tests/test_guard_api.py`, `tests/test_alcance.py`. | Implementado; 256 pruebas en verde y 5/5 ataques bloqueados en la evaluación. |
+| **M-010** | Preventivo/perfectivo | Evidencia por `consulta`/`turno`, confianza con componentes, validación opcional, propuestas y aprendizaje automático de dominios. | `storage/migrations/001`–`004`, `ai/dominios.py`, `storage/dominios_aprendidos.py`, `tests/test_evidencia_turno.py`, `tests/test_validaciones.py`, `tests/test_propuestas.py`, `tests/test_dominios_aprendidos.py`. | Implementado; 7 dominios de semilla, evaluación con accuracy 0,96 y dataset card en `docs/12`. |
+| **M-011** | Preventivo | Backup SQLite con `.backup`, checksums, GFS y copia remota; restauración pendiente. | `scripts/backup_midi.sh`, `docs/06`, `docs/07`. | Script listo; falta ejecución 02:00 y simulacro de restauración en el VPS. |
+| **M-012** | Perfectivo | Corrección de enlaces, contratos `EGM.md`, `docs/02`, `docs/03`, documentación de operación, dataset card y preguntas de jurado. | `2026-12-03_DRIFT_REPORT.md`, `docs/03`, `docs/08`, `docs/10`, `docs/12`, `docs/13`. | Implementado; cronograma y referencias de `docs/09` siguen pendientes. |
+
+**Detalle de ejecución (2026-12-03):**
+
+- **M-009:** se separaron alcance benigno y ataque, se estandarizó el rechazo y se añadieron pruebas de ataque, benigno, saludo y negación. La evaluación reporta 100 % en las cuatro categorías de seguridad.
+- **M-010:** se incorporó evidencia por turno, confianza explicable, validación opcional, propuestas y el aprendizaje automático de dominios con auditoría y reversión. Se amplió la KB a siete dominios y se evaluó con `scripts/evaluar_componente.py`.
+- **M-011:** el script de backup está listo, pero la ejecución programada y el simulacro de restauración siguen pendientes en el VPS.
+- **M-012:** se corrigieron enlaces y contratos, se agregaron `docs/10`, `docs/12` y `docs/13`, y se mantiene el drift report como evidencia. El cronograma y las referencias de este plan siguen marcados como pendientes.
+
 ### 5.4.1 Matriz de defectos pendientes del mantenimiento correctivo
 
 La auditoría de facturación, citas, control médico e inventario identificó hallazgos que no forman parte de los registros anteriores o que requieren una corrección adicional. Se incorporan al backlog para que el plan no presente un estado de cierre que no corresponde.

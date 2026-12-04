@@ -1,21 +1,21 @@
 # Auditoría, hallazgos y mantenimiento
 
 * **Autor:** Juanxrpana
-* **Fecha:** 2026-11-29
+* **Fecha:** 2026-11-29 · **Actualizado:** 2026-12-03
 * **Alcance:** componente MIDI, seguridad de alcance, documentación, backups, pruebas y operación.
-* **Método:** revisión de código, ejecución de `pytest`, contraste con `metodologia.md`, `docs/05`, `docs/06`, `docs/07` y revisión estática de `scripts/backup_midi.sh`.
+* **Método:** revisión de código, ejecución de `pytest` cuando el entorno lo permite, contraste con `metodologia.md`, `docs/05`, `docs/06`, `docs/07` y revisión estática de `scripts/backup_midi.sh`.
 
 ## 1. Estado general
 
 | Elemento | Resultado |
 |---|---|
-| Rama | `main` sincronizada con `origin/main` |
-| Pruebas | `182 passed, 1 warning` |
+| Repositorio | Esta copia no incluye `.git`; confirmar rama y estado en el repositorio de trabajo. |
+| Pruebas | `256 passed, 1 warning` reportadas; reejecutar con `python -m pytest -q` (esta copia no tiene Python). |
 | Seguridad | `ai/alcance.py` + `ai/guard.py`; ataques con `fuera_de_alcance`, temas benignos con `aclaracion` |
 | Base de conocimiento | SQLite con tablas separadas por tipo y FK a `dominio` |
 | Evidencia | `consulta`, `turno`, `evidencia_turno`, candidatos y validaciones |
 | Backups | Script y runbook listos; falta confirmar ejecución de las 02:00 y restauración |
-| Documentación | Enlaces corregidos; faltan contratos de `context/php`, `scripts/` y `storage/migrations/` |
+| Documentación | Enlaces corregidos; contratos de `context/php`, `scripts/` y `storage/migrations/` creados y enlazados |
 
 ## 2. Hallazgos
 
@@ -26,14 +26,14 @@
 | **H-03** | Seguridad | La cola de validación confía en `X-Usuario-Rol`; no hay token firmado ni validación criptográfica del actor. | `main.py:_usuario_validacion`, `ROLES_VALIDACION` | Alta | **Abierto**: PHP debe firmar identidad o validar rol servidor a servidor. |
 | **H-04** | Auditoría | `GET /auditoria` se protege solo con API key, no por rol. | `main.py:ver_auditoria` | Media | **Abierto**: exigir rol de auditor o super usuario. |
 | **H-05** | Backups | El script no fue probado en el VPS; la ejecución de 02:00 está pendiente. | `scripts/backup_midi.sh`, `docs/06` | Alta | **En verificación**. |
-| **H-06** | Backups | Si no se define `BACKUP_GPG_RECIPIENT`, el `.env` queda dentro de un tar sin cifrar. | `scripts/backup_midi.sh` líneas 127-193 | Alta | **Abierto**: usar GPG o `BACKUP_ENV=0`. |
-| **H-07** | Backups | Las copias semanales y mensuales no incluyen el archivo de checksums; la copia remota solo replica artefactos diarios. | `scripts/backup_midi.sh` líneas 195-276 | Media | **Abierto**: añadir checksums a GFS y decidir si se replica GFS. |
-| **H-08** | Backups | `rclone delete` borra todo lo viejo bajo el prefijo remoto; si el prefijo no es exclusivo, puede borrar otros datos. | `scripts/backup_midi.sh` líneas 233-237 | Media | **Abierto**: documentar prefijo dedicado o limitar el borrado. |
+| **H-06** | Backups | Si no se define `BACKUP_GPG_RECIPIENT`, el `.env` queda dentro de un tar sin cifrar. | `scripts/backup_midi.sh` líneas 191-198 | Alta | **Abierto**: usar GPG o `BACKUP_ENV=0`. |
+| **H-07** | Backups | Las copias semanales y mensuales no incluyen el archivo de checksums; la copia remota solo replica artefactos diarios. | `scripts/backup_midi.sh` líneas 200-281 | Media | **Abierto**: añadir checksums a GFS y decidir si se replica GFS. |
+| **H-08** | Backups | `rclone delete` borra todo lo viejo bajo el prefijo remoto; si el prefijo no es exclusivo, puede borrar otros datos. | `scripts/backup_midi.sh` líneas 238-242 | Media | **Abierto**: documentar prefijo dedicado o limitar el borrado. |
 | **H-09** | Restauración | No hay evidencia de restauración real; el runbook existe, pero no se ejecutó. | `docs/06` sección 5 | Alta | **Abierto**: simulacro en staging y registro. |
-| **H-10** | Operación | El servicio corre como `www`, pero el instalador exige root y no hay runbook de SSH/sudo para dejar de usar root. | `deploy/install-midi-service.sh`, `docs/06` sección 8 | Alta | **Abierto**. |
-| **H-11** | Pruebas | 182 pruebas pasan, pero no hay CI ni prueba contra PHP/proveedores reales. | `pytest -q`; ausencia de `.github/workflows` | Media | **Abierto**: CI mínimo y smoke test en staging. |
-| **H-12** | Documentación | Faltan contratos `EGM.md` para `context/php`, `scripts/` y `storage/migrations/`. | `docs/05` sección 2.2 | Media | **Abierto**. |
-| **H-13** | Documentación | `REPASO.md` sigue diciendo 32 pruebas y describe una arquitectura anterior. | `REPASO.md` | Media | **Abierto**: actualizar o marcar como histórico. |
+| **H-10** | Operación | El instalador `systemd` usa `User=www`, pero el VPS actual corre `chatbotfastapi` bajo Supervisor con `user=root`; no hay runbook de SSH/sudo para dejar de usar root. | `deploy/install-midi-service.sh`, `docs/06` sección 8 | Alta | **Abierto**: alinear gestor y usuario antes de la defensa. |
+| **H-11** | Pruebas | 256 pruebas pasan, pero no hay CI ni prueba contra PHP/proveedores reales. | `pytest -q`; ausencia de `.github/workflows` | Media | **Abierto**: CI mínimo y smoke test en staging. |
+| **H-12** | Documentación | Faltaban contratos `EGM.md` para `context/php`, `scripts/` y `storage/migrations/`. | `docs/05` sección 2.2 | Media | **Resuelto**: contratos creados y enlazados desde el blueprint raíz. |
+| **H-13** | Documentación | `REPASO.md` decía 32 pruebas y describía una arquitectura anterior. | `REPASO.md` | Media | **Resuelto**: marcado como histórico y enlazado a la fuente de verdad. |
 | **H-14** | Demo | No hay guion de demo, casos reales, línea base de precisión/latencia ni comparación antes/después. | `docs/05` bloque 3 | Alta | **Abierto**. |
 | **H-15** | Auditoría | No hay informe de auditoría formal ni matriz hallazgo → solución → evidencia. | Este documento | Alta | **En curso**: este documento inicia la matriz. |
 | **H-16** | Mantenimiento | El plan del compañero está fuera del repositorio y cubre el sistema PHP; no incluye los hallazgos MIDI. | `PLAN DE MANTENIMIENTO DEL PROYECTO.docx`; sección 3 de este documento | Media | **Contrastado**: ver brechas y registros M-009 a M-012. |
@@ -73,7 +73,7 @@ El plan consolidado ya está versionado en [`09-plan-mantenimiento.md`](./09-pla
 
 | Código | Tipo | Contenido | Evidencia |
 |---|---|---|---|
-| **M-009** | Correctivo/preventivo de seguridad | Dos capas `alcance`/`guard`, rechazo estándar, saneado de salida y pruebas adversarias. | `tests/test_guard.py`, `tests/test_guard_api.py`, `tests/test_alcance.py`; 182 pruebas. |
+| **M-009** | Correctivo/preventivo de seguridad | Dos capas `alcance`/`guard`, rechazo estándar, saneado de salida y pruebas adversarias. | `tests/test_guard.py`, `tests/test_guard_api.py`, `tests/test_alcance.py`; 256 pruebas. |
 | **M-010** | Preventivo/perfectivo | Evidencia por `consulta`/`turno`, confianza con componentes, validación opcional y propuestas. | `storage/migrations/001-003`, `tests/test_evidencia_turno.py`, `tests/test_validaciones.py`. |
 | **M-011** | Preventivo | Backup SQLite con `.backup`, checksums, GFS y copia remota; restauración pendiente. | `scripts/backup_midi.sh`, `docs/06`, ejecución 02:00. |
 | **M-012** | Perfectivo | Corrección de enlaces, contratos `EGM.md`, `docs/02` y drift report. | `2026-11-29_DRIFT_REPORT.md`, `docs/08`. |
@@ -111,17 +111,17 @@ El plan del compañero propone 8 horas en dos jornadas (diciembre de 2026, por c
 
 | Hallazgo | Acción de mantenimiento | Capacitación | Evidencia |
 |---|---|---|---|
-| H-01/H-02 | Conservar guard/alcance y pruebas | Equipo técnico | 182 pruebas; casos de ataque/benigno |
+| H-01/H-02 | Conservar guard/alcance y pruebas | Equipo técnico | 256 pruebas; casos de ataque/benigno |
 | H-03/H-04 | Rol firmado y auditoría por rol | Administración | Prueba 403/200 |
 | H-05/H-09 | Backup y restauración | Operaciones | Log 02:00; restauración staging |
 | H-06/H-07/H-08 | Cifrado, checksums y prefijo remoto | Operaciones | `sha256sum -c`; rclone |
 | H-10 | Usuario no root | Operaciones | Runbook; `systemctl status` |
-| H-12/H-13 | Contratos y `REPASO` | Equipo técnico | `EGM.md`; 182 |
+| H-12/H-13 | Contratos y `REPASO` | Equipo técnico | `EGM.md`; contratos nuevos; `REPASO` histórico |
 | H-14 | Demo y métricas | Recepción/equipo | Guion; tabla de latencia |
 
 ## 6. Verificación
 
-- `python -m pytest -q`: 182 passed, 1 warning.
-- Enlaces relativos de `README.md`, `docs/README.md`, `docs/01`, `docs/02`, `docs/05` y `SEGURIDAD_PROMPT.md`: sin roturas.
-- `git diff --check`: limpio.
+- `python -m pytest -q`: 256 passed, 1 warning reportados; reejecutar en el VPS.
+- Enlaces relativos de `README.md`, `docs/README.md`, `docs/01`, `docs/02`, `docs/05`, `docs/08`, `docs/09` y `SEGURIDAD_PROMPT.md`: sin roturas.
+- `git diff --check`: no verificable en esta copia porque no hay `.git`.
 - Pendiente: ejecución real de backup 02:00, restauración, prueba de humo contra PHP y proveedor real.

@@ -1,9 +1,9 @@
 # Backups automáticos de MIDI con aaPanel
 
 * **Autor:** Juanxrpana
-* **Fecha:** 2026-11-29
+* **Fecha:** 2026-11-29 · **Actualizado:** 2026-12-03
 * **Alcance:** respaldo y restauración de SQLite, archivos del componente, `.env`, configuración del gestor del servicio (`Supervisor` o `systemd`), MaríaDB y sitio PHP en un VPS con aaPanel.
-* **Supuestos:** proyecto en `/www/wwwroot/AI-T4`, componente `midi` corriendo bajo Supervisor (plugin de aaPanel) o systemd como usuario `www`, base SQLite en `/www/wwwroot/AI-T4/storage/midi.db`.
+* **Supuestos:** proyecto en `/www/wwwroot/AI-T4`, base SQLite en `/www/wwwroot/AI-T4/storage/midi.db`. El componente corre bajo Supervisor de aaPanel (programa `chatbotfastapi`, actualmente `user=root`) o, en la configuración objetivo del instalador, bajo systemd con `User=www`. Ver §8.
 
 ## 1. Qué respalda aaPanel solo y qué necesita script
 
@@ -29,7 +29,13 @@ Comprobar rutas:
 
 ```bash
 ls -l /www/wwwroot/AI-T4/storage/midi.db
-systemctl status midi --no-pager
+
+# Si el componente corre con systemd (instalador deploy/):
+systemctl status midi --no-pager || true
+
+# Si corre con Supervisor de aaPanel (caso documentado en §8):
+SUP="$(command -v supervisorctl || echo /www/server/panel/pyenv/bin/supervisorctl)"
+"$SUP" status
 ```
 
 Crear el directorio de backups con permisos restringidos:
@@ -80,7 +86,7 @@ El resultado correcto termina en `Backup terminado` y deja un `midi-*.db.gz`, un
 
 El `tar` del proyecto excluye `.git`; por eso el stash no se guarda ahí. El script lo respalda aparte:
 
-- `git bundle create repo-<fecha>.bundle --all` incluye ramas, remotos y `refs/stash`. Se verificó con `git bundle list-heads`: el bundle contiene `refs/stash`.
+- `git bundle create repo-<fecha>.bundle --all` incluye ramas, remotos y `refs/stash`. Verifica el resultado en el VPS con `git bundle list-heads` (en esta copia no hay `.git`, así que no se pudo comprobar aquí).
 - `stash-<fecha>.txt` guarda la salida de `git stash list`.
 - `status-<fecha>.txt`, `unstaged-<fecha>.patch` y `staged-<fecha>.patch` guardan el estado y los cambios sin commit.
 - Si `BACKUP_DOTGIT=1`, se guarda también `.git` completo en `dotgit-<fecha>.tar.gz`; eso conserva el reflog del stash exactamente, pero ocupa más y puede contener secretos de configuración. Cifrarlo si sale del VPS.
@@ -397,7 +403,7 @@ BACKUP_ENV=0 RCLONE_REMOTE=midi-crypt:midi RCLONE_RETENTION_DAYS=190 \
 
 ## 8. Usuario no root
 
-En este VPS el componente **no** corre como `www`: el programa `chatbotfastapi` de Supervisor tiene `user=root`. El instalador y aaPanel también usan root. Para reducir privilegios:
+En este VPS el componente **no** corre como `www`: el programa `chatbotfastapi` de Supervisor tiene `user=root`. El instalador y aaPanel también usan root. `deploy/install-midi-service.sh` y `docs/05` describen la configuración objetivo (`systemd`, `User=www`), no la actual; hay que alinearlas antes de la defensa. Para reducir privilegios:
 
 - crear un usuario administrador con `sudo` y desactivar el acceso SSH directo de `root`;
 - usar ese usuario para desplegar y para las tareas de aaPanel;

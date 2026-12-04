@@ -1,5 +1,7 @@
 # Documento de traspaso — Componente Inteligente CEM Jehová Rafa
 
+> **Documento histórico (revisado 2026-12-03).** Describe una etapa anterior del proyecto. La fuente de verdad vigente es [`EGM.md`](./EGM.md), [`docs/03`](./docs/03-base-de-conocimiento-relacional.md) y `storage/schema.sql`. En particular: la KB ya vive en SQLite (los JSON son semilla), existen `consulta`/`turno`/evidencia/validación y el aprendizaje automático de dominios es posterior a este traspaso. El conteo de pruebas de este documento (32) está obsoleto; reejecutar `python -m pytest -q`.
+
 Guarda esto como `TRASPASO.md` en la raíz del proyecto. Contiene todo lo necesario para que otra IA retome sin fricción.
 
 ---

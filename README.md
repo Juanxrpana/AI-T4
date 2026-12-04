@@ -15,7 +15,16 @@ Componente inteligente para microservicio chat IA para Clínica Jehova Rafa
 - [Plan de defensa](docs/05-plan-defensa.md)
 - [Backups con aaPanel](docs/06-backups-aaPanel.md)
 - [Justificación de backups](docs/07-justificacion-backups.md)
-- [Drift report](2026-11-29_DRIFT_REPORT.md)
+- [Operación en VPS, dominios aprendidos y SQLite](docs/10-operacion-vps-dominios-sqlite.md)
+- [Guía de estudio y defensa](docs/11-guion-defensa.md)
+- [Dataset card de la KB](docs/12-dataset-kb.md)
+- [Evaluación del componente IA](docs/evaluacion/resultados.md)
+- [Preguntas del jurado IA](docs/13-preguntas-jurado-ia.md)
+- [Seguridad del prompt](SEGURIDAD_PROMPT.md)
+- [Guía del asistente](guia.md)
+- [Diseño de revisión clínica y KB](design_draft.md)
+- [Drift report 2026-12-03](2026-12-03_DRIFT_REPORT.md)
+- [Drift report 2026-11-29](2026-11-29_DRIFT_REPORT.md)
 
 ## Contratos EGM
 
@@ -23,5 +32,8 @@ Componente inteligente para microservicio chat IA para Clínica Jehova Rafa
 - [Núcleo inteligente](ai/EGM.md)
 - [Configuración](config/EGM.md)
 - [Persistencia local](storage/EGM.md)
+- [Migraciones SQLite](storage/migrations/EGM.md)
 - [Cliente PHP y herramientas](tools/EGM.md)
+- [Contexto PHP de CEMJR](context/php/EGM.md)
+- [Scripts operativos](scripts/EGM.md)
 - [Despliegue](deploy/EGM.md)

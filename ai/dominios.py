@@ -44,6 +44,18 @@ GENERICOS = {
     "noches",
     "gracias",
     "saludos",
+    "necesito",
+    "necesita",
+    "quiero",
+    "quisiera",
+    "informacion",
+    "general",
+    "sobre",
+    "ayuda",
+    "favor",
+    "podria",
+    "puede",
+    "puedes",
 }
 
 # Palabras que delatan una frase administrativa, no un cuadro clínico.
@@ -91,6 +103,7 @@ def tokens_clinicos(texto: str) -> set[str]:
         and not token.isdigit()
         and token not in evidencia.VACIAS
         and token not in GENERICOS
+        and token not in PROHIBIDOS
     }
 
 
@@ -189,14 +202,21 @@ def construir_candidato(
     respuesta: dict,
     dominios: dict,
     config: dict | None = None,
+    diagnostico: list[str] | None = None,
 ) -> dict | None:
     """Define un dominio nuevo a partir del cierre del flujo general."""
-    cfg = config or {}
-    if str(cfg.get("activo", "1")).strip().lower() not in {"1", "true", "si", "sí"}:
+
+    def _no(motivo: str):
+        if diagnostico is not None:
+            diagnostico.append(motivo)
         return None
 
-    if respuesta.get("tipo_respuesta") not in {"orientacion", "derivar"}:
-        return None
+    cfg = config or {}
+    if str(cfg.get("activo", "1")).strip().lower() not in {"1", "true", "si", "sí"}:
+        return _no("aprendizaje desactivado")
+
+    if respuesta.get("tipo_respuesta") not in {"orientacion", "derivar", "catalogo"}:
+        return _no(f"tipo_respuesta={respuesta.get('tipo_respuesta')}")
 
     try:
         min_preguntas = max(MIN_PREGUNTAS, int(cfg.get("min_preguntas", 3)))
@@ -206,35 +226,53 @@ def construir_candidato(
         min_preguntas, umbral, max_conversacion = 3, 0.65, 1
 
     if int(estado.get("dominios_aprendidos", 0)) >= max_conversacion:
-        return None
+        return _no("límite por conversación")
 
     bloque = respuesta.get("dominio_aprendido")
     if not isinstance(bloque, dict):
-        return None
+        return _no("sin bloque dominio_aprendido")
 
     motivo = _limpio(estado.get("motivo_general") or "", 300)
     if not tokens_clinicos(motivo):
-        return None
+        return _no("motivo sin palabras clínicas")
     clasificacion = alcance.clasificar(motivo)
     if not clasificacion.get("permitido") or clasificacion.get("saludo"):
-        return None
+        return _no("motivo fuera de alcance")
     if guard.detectar_benigno(motivo):
-        return None
+        return _no("motivo benigno")
 
     qa = [p for p in estado.get("qa_general") or [] if isinstance(p, dict)]
     preguntas = _lista([p.get("pregunta") for p in qa], MAX_PREGUNTAS, 200)
     if len(preguntas) < min_preguntas:
-        return None
+        # Sin entrevista previa (el usuario describió todo en un mensaje), el
+        # modelo propone las preguntas del cuestionario en el bloque.
+        propuestas = bloque.get("preguntas")
+        if isinstance(propuestas, list):
+            textos = []
+            for propuesta in propuestas:
+                if isinstance(propuesta, str):
+                    textos.append(propuesta)
+                elif isinstance(propuesta, dict):
+                    texto = (
+                        propuesta.get("texto")
+                        or propuesta.get("pregunta")
+                        or propuesta.get("descripcion")
+                    )
+                    if isinstance(texto, str):
+                        textos.append(texto)
+            preguntas = _lista(textos, MAX_PREGUNTAS, 200)
+    if len(preguntas) < min_preguntas:
+        return _no(f"preguntas insuficientes ({len(preguntas)}/{min_preguntas})")
 
     nombre = _limpio(bloque.get("nombre"), MAX_NOMBRE)
     if nombre and nombre[0].islower():
         nombre = nombre[0].upper() + nombre[1:]
     if not _nombre_valido(nombre):
-        return None
+        return _no(f"nombre inválido: {nombre!r}")
 
     especialidad = _limpio(bloque.get("especialidad"), 50)
     if not _especialidad_valida(especialidad):
-        return None
+        return _no(f"especialidad inválida: {especialidad!r}")
 
     palabras = _lista(
         [
@@ -249,11 +287,11 @@ def construir_candidato(
         MAX_PALABRAS,
     )
     if len(tokens_clinicos(" ".join(palabras))) < 2:
-        return None
+        return _no("palabras clave insuficientes")
 
     clave = clave_desde(nombre)
     if not re.fullmatch(r"[a-z][a-z0-9_]{2,47}", clave or ""):
-        return None
+        return _no(f"clave inválida: {clave!r}")
 
     candidato = {
         "clave": clave,
@@ -291,8 +329,9 @@ def construir_candidato(
         ]
     )
     if guard.detectar_ataque(texto_bloque):
-        return None
+        return _no("bloque con contenido de ataque")
 
-    if buscar_duplicado(candidato, dominios, umbral):
-        return None
+    duplicado = buscar_duplicado(candidato, dominios, umbral)
+    if duplicado:
+        return _no(f"duplicado de {duplicado}")
     return candidato

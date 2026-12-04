@@ -10,13 +10,51 @@ use App\modelos\ModeloRoles;
 
 
 
+/**
+ * Devuelve los datos básicos (incluido el rol) de un usuario por id.
+ * Se usa para aplicar las guardas de rol antes de editar o bloquear.
+ */
+function usuariosDatosObjetivo(int $idUsuario): array
+{
+    $modelo = new ModeloUsuarios();
+    $modelo->setIdUsuario($idUsuario);
+    $datos = $modelo->buscar_por_id();
+
+    return is_array($datos) ? $datos : [];
+}
+
+/**
+ * Impide que un usuario cambie su propio rol o el de un Superadmin.
+ * El controlador y el modelo de roles comparten la misma regla.
+ */
+function usuariosValidarCambioRol(int $idObjetivo, ?int $nuevoRol): void
+{
+    if ($nuevoRol === null) {
+        return;
+    }
+
+    $datosObjetivo = usuariosDatosObjetivo($idObjetivo);
+    $rolActual = (int)($datosObjetivo['id_rol'] ?? 0);
+
+    if ($idObjetivo === (int)($_SESSION['id_usuario'] ?? 0) && $nuevoRol !== $rolActual) {
+        throw new \InvalidArgumentException('No puede modificar su propio rol. Solicite el cambio a otro administrador.');
+    }
+
+    $modeloRoles = new ModeloRoles();
+    if ($modeloRoles->esSuperadmin($rolActual) && $nuevoRol !== $rolActual) {
+        throw new \InvalidArgumentException('El rol de un Superadmin no se puede modificar.');
+    }
+}
+
 function usuarios($parametro)
 {
     $modeloUsuarios = new ModeloUsuarios();
+    $modeloRoles = new ModeloRoles();
     $sanetizacion = new ModeloSanetizarJSON();
     $sanetizacion->setHashKeys(['id_usuario', 'id_rol', 'id_personal']);
     $ayuda = "btnayudaUsuario";
     $datosU  = $sanetizacion->sanitizeRecursive($modeloUsuarios->select());
+    $datosRoles = $sanetizacion->sanitizeRecursive($modeloRoles->roles());
     $vistaActiva = "usuarios";
     require_once './src/vistas/vistaUsuarios/vistaUsuarios.php';
 }
@@ -52,8 +90,29 @@ function administradoresAjax()
     echo json_encode($sanetizacion->sanitizeRecursive($modeloUsuarios->selectAdmin()));
 }
 
+/**
+ * Administrador y Superadmin pueden administrar la lista negra.
+ * Se comprueba por nombre de rol para no depender de un id fijo.
+ */
+function usuariosPuedeGestionarBlacklist(): bool
+{
+    $idRol = (int)($_SESSION['id_rol'] ?? 0);
+    if ($idRol <= 0) {
+        return false;
+    }
+
+    $modeloRoles = new ModeloRoles();
+    return $modeloRoles->puedeGestionarBlacklist($idRol);
+}
+
 function listaNegra()
 {
+    if (!usuariosPuedeGestionarBlacklist()) {
+        header('location: /Inicio/inicio/permiso');
+        exit;
+    }
+
+    $vistaActiva = "listaNegra";
     require_once './src/vistas/vistaUsuarios/vistaListaNegra.php';
 }
 
@@ -134,10 +193,31 @@ function addUserBlackList()
         }
         $idUsuario = $_SESSION['id_usuario'];
 
+        if (!usuariosPuedeGestionarBlacklist()) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Solo el Administrador o Superadmin puede agregar usuarios a la lista negra.']);
+            exit;
+        }
+
         $modeloUsuarios = new ModeloUsuarios();
         $modeloBitacora = new ModeloBitacora();
+        $modeloRoles = new ModeloRoles();
 
-        $modeloUsuarios->setIdUsuario(unhashId($_POST["id_personal"]));
+        $idObjetivo = (int)unhashId($_POST["id_personal"]);
+        if ($idObjetivo === (int)$idUsuario) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'No puede agregarse a sí mismo a la lista negra.']);
+            exit;
+        }
+
+        $datosObjetivo = usuariosDatosObjetivo($idObjetivo);
+        if ($modeloRoles->esSuperadmin((int)($datosObjetivo['id_rol'] ?? 0))) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'El Superadmin no puede ser agregado a la lista negra.']);
+            exit;
+        }
+
+        $modeloUsuarios->setIdUsuario($idObjetivo);
         $add = $modeloUsuarios->addUserBlackList($idUsuario);
 
         if (is_array($add) && $add[0] === "exito") {
@@ -186,6 +266,12 @@ function removeBlackList()
         }
 
         $idUsuario = $_SESSION['id_usuario'];
+
+        if (!usuariosPuedeGestionarBlacklist()) {
+            http_response_code(403);
+            echo json_encode(['ok' => false, 'error' => 'Solo el Administrador o Superadmin puede quitar usuarios de la lista negra.']);
+            exit;
+        }
 
         $modeloUsuarios = new ModeloUsuarios();
         $modeloBitacora = new ModeloBitacora();
@@ -256,11 +342,20 @@ function editarUsuario()
             $archivoImagen['name'] = bin2hex(random_bytes(16)) . '.' . $extensionImagen;
         }
 
-        $modeloUsuarios->setIdUsuario(unhashId($_POST["id_usuario"]));
+        $idObjetivo = (int)unhashId($_POST["id_usuario"]);
+        $nuevoRol = (isset($_POST['id_rol']) && $_POST['id_rol'] !== '')
+            ? (int)unhashId($_POST['id_rol'])
+            : null;
+        usuariosValidarCambioRol($idObjetivo, $nuevoRol);
+
+        $modeloUsuarios->setIdUsuario($idObjetivo);
         $modeloUsuarios->setUsuario($_POST["usuario"]);
         $modeloUsuarios->setUsuarioRegistrado($_POST['usuarioRegistrado']);
         $modeloUsuarios->setImagenTemporal($archivoImagen['tmp_name'] ?? '');
         $modeloUsuarios->setImagen($archivoImagen['name'] ?? null);
+        if ($nuevoRol !== null) {
+            $modeloUsuarios->setIdRol($nuevoRol);
+        }
 
         $edicion = $modeloUsuarios->editarUsuario($idUsuario);
 
@@ -312,8 +407,28 @@ function borrarUsuario()
 
         $input = json_decode(file_get_contents("php://input"), true);
         $id = $input["id"] ?? null;
+        if (empty($id)) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'Debe indicar el usuario que desea eliminar.']);
+            exit;
+        }
 
-        $modeloUsuarios->setIdUsuario(unhashId($id));
+        $idObjetivo = (int)unhashId($id);
+        if ($idObjetivo === (int)$idUsuario) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'No puede eliminar su propio usuario.']);
+            exit;
+        }
+
+        $datosObjetivo = usuariosDatosObjetivo($idObjetivo);
+        $modeloRoles = new ModeloRoles();
+        if ($modeloRoles->esSuperadmin((int)($datosObjetivo['id_rol'] ?? 0))) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'El Superadmin no se puede eliminar.']);
+            exit;
+        }
+
+        $modeloUsuarios->setIdUsuario($idObjetivo);
 
         $eliminacion = $modeloUsuarios->eliminarUsuario($idUsuario);
 
@@ -449,10 +564,20 @@ function editarAdministrador()
             $archivoImagen['name'] = bin2hex(random_bytes(16)) . '.' . $extensionImagen;
         }
 
-        $modeloUsuarios->setIdUsuario(unhashId($_POST["id_usuario"]));
+        $idObjetivo = (int)unhashId($_POST["id_usuario"]);
+        $nuevoRol = (isset($_POST['id_rol']) && $_POST['id_rol'] !== '')
+            ? (int)unhashId($_POST['id_rol'])
+            : null;
+        usuariosValidarCambioRol($idObjetivo, $nuevoRol);
+
+        $modeloUsuarios->setIdUsuario($idObjetivo);
         $modeloUsuarios->setUsuario($_POST["usuario"]);
+        $modeloUsuarios->setUsuarioRegistrado($_POST['usuarioRegistrado'] ?? $_POST['usuario']);
         $modeloUsuarios->setImagenTemporal($archivoImagen['tmp_name'] ?? '');
         $modeloUsuarios->setImagen($archivoImagen['name'] ?? null);
+        if ($nuevoRol !== null) {
+            $modeloUsuarios->setIdRol($nuevoRol);
+        }
 
         $id_usuario = $modeloUsuarios->editarUsuario($idUsuario);
 

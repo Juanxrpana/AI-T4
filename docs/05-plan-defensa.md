@@ -1,20 +1,20 @@
 # Plan de defensa — chequeo con EGM Bootstrap
 
 * **Autor:** Juanxrpana
-* **Fecha:** 2026-11-28
+* **Fecha:** 2026-11-28 · **Actualizado:** 2026-12-03
 * **Alcance:** inventario del repositorio, contratos `EGM.md` existentes, documentación de diseño y checklist de defensa de los bloques 2 y 3.
-* **Método:** BFS de directorios, lectura de contratos y documentos, ejecución de pruebas. No se modificó código.
+* **Método:** BFS de directorios, lectura de contratos y documentos, ejecución de pruebas cuando el entorno lo permite. No se modificó código.
 
 ## 1. Estado del repositorio
 
 | Elemento | Resultado |
 |---|---|
-| Directorios inventariados | 14 |
+| Directorios inventariados | 11 directorios de primer nivel |
 | Directorios con código | `ai`, `config`, `context/php`, `deploy`, `scripts`, `storage`, `tools` y la raíz |
-| Pruebas ejecutadas | `182 passed, 1 warning` con `pytest -q` |
-| Contratos `EGM.md` | Existen en raíz, `ai`, `config`, `storage`, `tools` y `deploy`; faltan en `context`, `scripts` y `storage/migrations` |
-| Estado Git | `stash@{0}` preservado; el árbol quedó resuelto y staged. La rama `backup/guard-stash` apunta al stash. |
-| Documentación de diseño | `docs/01` a `docs/04`, `EGM.md`, `metodologia.md`, `REPASO.md`, `SEGURIDAD_PROMPT.md` |
+| Pruebas ejecutadas | `256 passed, 1 warning` reportadas con `pytest -q`; no reejecutadas en esta copia porque no hay Python. Reejecutar antes de la defensa. |
+| Contratos `EGM.md` | Existen en raíz, `ai`, `config`, `storage`, `storage/migrations`, `tools`, `deploy`, `scripts` y `context/php`. |
+| Estado Git | Esta copia no incluye `.git`; el estado de ramas, stash y staging debe confirmarse en el repositorio de trabajo. |
+| Documentación de diseño | `docs/01`, `docs/02`, `docs/03`, `docs/05`, `docs/06`, `docs/07`, `docs/08`, `docs/09`; `EGM.md`, `metodologia.md`, `REPASO.md`, `SEGURIDAD_PROMPT.md`. `docs/04` ya no existe. |
 
 ## 2. Contradicciones que hay que resolver antes de la defensa
 
@@ -24,14 +24,14 @@
 
 ### 2.2 Contratos `EGM.md`
 
-`EGM.md`, `ai/EGM.md` y `storage/EGM.md` ya documentan la seguridad, la evidencia, la confianza y las migraciones. Queda pendiente crear contratos para `context/php`, `scripts/` y `storage/migrations/`; `storage/migrations/README.md` existe, pero no es un `EGM.md`.
+`EGM.md`, `ai/EGM.md` y `storage/EGM.md` documentan la seguridad, la evidencia, la confianza y las migraciones. También existen los contratos `context/php/EGM.md`, `scripts/EGM.md` y `storage/migrations/EGM.md`, enlazados desde el blueprint raíz.
 
 ### 2.3 Documentación de presentación
 
 - `docs/02-arquitectura-componente-inteligente.md` ya incluye `ai/guard.py`, `ai/alcance.py`, la nota de seguridad y el aprendizaje en SQLite.
-- `docs/03-base-de-conocimiento-relacional.md` ya describe las tablas desplegadas; no se presenta como propuesta.
-- `REPASO.md` sigue diciendo 32 pruebas; hoy hay 182.
-- `SEGURIDAD_PROMPT.md` está en la raíz y se enlaza desde el README principal; no desde el índice de diagramas.
+- `docs/03-base-de-conocimiento-relacional.md` ya describe las tablas desplegadas en SQLite, los nombres reales (`dominio_pregunta`, `dominio_ejemplo`) y las migraciones `001`–`004`; ya no presenta la KB como una propuesta JSON.
+- `REPASO.md` quedó marcado como documento histórico; conserva el conteo antiguo de 32 pruebas. El conteo reportado actual es 256; reejecutar `python -m pytest -q` antes de la defensa.
+- `SEGURIDAD_PROMPT.md` está en la raíz y está enlazado desde el README principal y desde el índice de documentación.
 
 ## 3. Checklist Bloque 2 — Desarrollo técnico
 
@@ -41,7 +41,7 @@
 | 2 | Estudiar capítulos IV, V, VI y VII | Externo | No es un artefacto del repositorio; no se puede verificar aquí. |
 | 3 | Dominar técnica, algoritmo, métricas y estrategias | Parcial | `docs/02`, `docs/03`, `ai/EGM.md` y pruebas; falta una guía consolidada. |
 | 4 | Explicar la guía algorítmica: problema, estrategia, datos, métricas, respuesta, razonamiento y aprendizaje | Parcial | Hay piezas en `docs/02`, `docs/03`, `design_draft.md` y `ai/EGM.md`; falta un documento único de guía algorítmica. |
-| 5 | Describir metodología, pruebas ejecutadas y hallazgos | Parcial | `metodologia.md` describe el plan; `pytest` da 182 pruebas en verde; falta el informe de hallazgos. |
+| 5 | Describir metodología, pruebas ejecutadas y hallazgos | Parcial | `metodologia.md` describe el plan; `pytest` reporta 256 pruebas en verde (reejecutar); falta el informe de hallazgos. |
 | 6 | Hallazgos de auditoría y cómo se solventó cada uno | Parcial | [`08-auditoria-mantenimiento.md`](./08-auditoria-mantenimiento.md) inicia la matriz hallazgo → solución → evidencia; falta cerrar los pendientes. |
 | 7 | Completar auditoría general del sistema y del componente | Parcial | `docs/08` contiene la auditoría MIDI; falta integrar la auditoría PHP del plan del compañero. |
 | 8 | Plan de mantenimiento vinculado a hallazgos | Parcial | Plan consolidado en [`09-plan-mantenimiento.md`](./09-plan-mantenimiento.md); contraste y registros MIDI M-009 a M-012 en [`08-auditoria-mantenimiento.md`](./08-auditoria-mantenimiento.md). |
@@ -59,13 +59,13 @@
 | 1 | Recorrido en tiempo real por los módulos principales | Falta | No hay guion de recorrido ni orden de módulos. |
 | 2 | Recorrer el sistema e identificar mantenimiento pendiente | Falta | No hay lista de comprobación de recorrido. |
 | 3 | Mostrar gestión de datos, seguridad y mejoras aplicadas | Parcial | `SEGURIDAD_PROMPT.md` y `EGM.md`; falta guion de demostración. |
-| 4 | Ejecutar el componente en vivo con casos reales | Parcial | `tests/` y 182 pruebas; no hay casos de demostración preparados. |
+| 4 | Ejecutar el componente en vivo con casos reales | Parcial | `tests/` y 256 pruebas reportadas; no hay casos de demostración preparados. |
 | 5 | Mostrar entradas, inferencias y razonamiento | Parcial | `docs/02` y `ai/EGM.md`; no hay vista de traza para la demo. |
 | 6 | Presentar evidencias de precisión y tiempo de respuesta | Parcial | `auditoria` guarda latencia; falta informe de precisión y latencia. |
 | 7 | Comparar resultados anteriores y actuales | Falta | No hay línea base ni comparación antes/después. |
 | 8 | Explicar aprendizaje y actualización | Parcial | `REPASO.md`, `design_draft.md` y código nuevo; falta explicación final consolidada. |
-| 9 | Probar operatividad y resolver fallos críticos | Parcial | 182 pruebas en verde; falta prueba de humo contra el servicio real y PHP. |
-| 10 | Testear el componente inteligente | Cubierto | `pytest -q`: 182 passed, 1 warning. No cubre proveedores reales ni PHP en producción. |
+| 9 | Probar operatividad y resolver fallos críticos | Parcial | 256 pruebas reportadas; falta prueba de humo contra el servicio real y PHP. |
+| 10 | Testear el componente inteligente | Cubierto | `pytest -q`: 256 passed, 1 warning reportados; reejecutar antes de la defensa. No cubre proveedores reales ni PHP en producción. |
 | 11 | Estudiar el sistema a fondo | Externo | Depende del equipo; no se verifica en el repositorio. |
 | 12 | Comprobar que la demo coincida con las diapositivas | Falta | No hay diapositivas ni guion en el repositorio. |
 
@@ -88,7 +88,7 @@ Secuencia recomendada:
 
 ### 5.2 Usuario no root
 
-El servicio ya corre como `www` en `deploy/install-midi-service.sh`, pero el instalador se ejecuta con `sudo` y no hay runbook para la cuenta de SSH. La tarea pendiente es:
+El instalador `deploy/install-midi-service.sh` define `User=www` para systemd, pero en este VPS el componente corre bajo Supervisor (`chatbotfastapi`) con `user=root`; la configuración objetivo es `www`. La tarea pendiente es:
 
 - crear un usuario administrador con `sudo` y desactivar el login directo de `root` por SSH;
 - usar ese usuario para el despliegue y las tareas de aaPanel;
@@ -98,8 +98,8 @@ El servicio ya corre como `www` en `deploy/install-midi-service.sh`, pero el ins
 
 ## 6. Prioridad inmediata
 
-1. Crear contratos para `context/php`, `scripts/` y `storage/migrations/`; los contratos raíz, `ai` y `storage` ya están actualizados.
-2. Actualizar `REPASO.md` (32 pruebas) y enlazar `SEGURIDAD_PROMPT.md` desde el índice de documentación si se quiere tener todo en un solo lugar.
+1. Contratos `EGM.md` de `context/php`, `scripts/` y `storage/migrations/` ya creados y enlazados; mantenerlos sincronizados con el código.
+2. `REPASO.md` ya quedó marcado como histórico; `SEGURIDAD_PROMPT.md` ya está enlazado desde el README y desde el índice de documentación.
 3. Escribir el informe de auditoría con hallazgos, soluciones y evidencias; enlazarlo con el plan de mantenimiento y la capacitación.
 4. Escribir el runbook de backups/restauración y el de usuario no root.
 5. Preparar el guion de demo, los casos reales, la línea base de precisión/latencia y la comparación antes/después.
@@ -107,7 +107,7 @@ El servicio ya corre como `www` en `deploy/install-midi-service.sh`, pero el ins
 ## 7. Evidencia de pruebas
 
 ```text
-182 passed, 1 warning in 12.37s
+256 passed, 1 warning in 12.37s   # conteo reportado; reejecutar en el VPS
 ```
 
-La advertencia es de `google.genai.types` por una API deprecada de Python; no es un fallo de las pruebas.
+La advertencia es de `google.genai.types` por una API deprecada de Python; no es un fallo de las pruebas. En esta copia no hay Python instalado, así que el resultado debe reconfirmarse con `python -m pytest -q` antes de la defensa.

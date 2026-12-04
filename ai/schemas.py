@@ -15,6 +15,7 @@ class RespuestaOrientacion(BaseModel):
         "emergencia",
         "orientacion",
         "catalogo",
+        "dominios",
         "aclaracion",
         "derivar",
         "datos",
@@ -25,6 +26,8 @@ class RespuestaOrientacion(BaseModel):
     mensaje: str = Field(..., description="Texto breve para la secretaria.")
     especialidad_sugerida: str | None = None
     especialidades_disponibles: list[str] = Field(default_factory=list)
+    # Dominios clínicos activos, para "¿qué dominios hay?".
+    dominios_disponibles: list[str] = Field(default_factory=list)
     pregunta_aclaratoria: str = ""
     # Interpretación orientativa (sin diagnóstico definitivo).
     posibles_asociaciones: list[str] = Field(default_factory=list)

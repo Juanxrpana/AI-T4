@@ -1,8 +1,8 @@
 ---
 title: "Arquitectura del componente inteligente MIDI"
 subtitle: "Sistema CEM Jehová Rafa · Vista de componentes y flujo inteligente"
-version: "1.0"
-date: "2026-11-20"
+version: "1.1"
+date: "2026-12-03"
 ---
 
 # 2. Arquitectura del componente inteligente
@@ -150,11 +150,11 @@ flowchart LR
 
 | ID | Componente | Archivo / función | Tipo de inteligencia | Entradas | Salidas |
 |---|---|---|---|---|---|
-| **C-01** | Orquestador de diálogo | `main.py:_procesar`, `_flujo_cuestionario`, `_flujo_general`, `_finalizar` | Híbrida (coordina reglas y LLM) | Consulta, sesión, usuario, historial | Respuesta estructurada |
+| **C-01** | Orquestador de diálogo | `main.py:_procesar`, `_flujo_cuestionario`, `_flujo_general`, `_cierre_general`, `_finalizar` | Híbrida (coordina reglas y LLM) | Consulta, sesión, usuario, historial | Respuesta estructurada |
 | **C-02** | Comprensión simbólica / detección de dominio | `ai/cuestionario.py:detectar_dominio`, `_similitud` | Simbólica + estadística léxica | Texto libre | Clave de dominio o `None` |
 | **C-03** | Motor de inferencia del cuestionario | `ai/cuestionario.py:proxima_pregunta`, `registrar_respuesta`, `es_suficiente`, `progreso` | Determinista (máquina de estados) | Estado de la sesión y KB | Siguiente pregunta o cierre |
 | **C-04** | Motor de alarmas | `ai/cuestionario.py:hay_alarma` | Simbólica (reglas) | Motivo y respuestas | Booleano de emergencia |
-| **C-05** | Base de conocimiento curada | `knowledge/dominios.json`, `knowledge/aprendido.json` | Conocimiento declarativo | — | Dominios, preguntas, señales, pruebas |
+| **C-05** | Base de conocimiento curada y aprendida | `storage/schema.sql`, `storage/conocimiento.py`, `storage/dominios_aprendidos.py`; `knowledge/*.json` como semilla | Conocimiento declarativo | — | Dominios, preguntas, señales, pruebas |
 | **C-06** | Memoria operativa | `storage/sesiones.py`, `storage/memoria.py` | Persistencia | Sesión, usuario, paciente | Estado, historial, resúmenes |
 | **C-07** | Memoria vectorizada | `ai/embeddings.py`, `storage/memoria.py` | Estadística (similitud coseno) | Texto de resumen o consulta | Vector y ranking de recuerdos |
 | **C-08** | Capa generativa | `ai/gemini.py`, `ai/openai_compatible.py`, `ai/proveedores.py`, `guia.md` | Generativa (LLM) | Ficha clínica o consulta + historial | JSON `RespuestaOrientacion` |
@@ -168,7 +168,7 @@ flowchart LR
 | Mecanismo | Implementación | Qué aporta | Límite de diseño |
 |---|---|---|---|
 | **Clasificación simbólica** | Coincidencia normalizada de palabras clave y similitud Jaccard ≥ 0,6 con ejemplos aprendidos. | Clasifica el motivo en un dominio sin depender del LLM; es reproducible. | Si la frase no comparte tokens ni palabras clave, cae al flujo general. |
-| **Aprendizaje incremental** | `aprender_ejemplo` y `aprender_palabras` escriben en SQLite vía `storage.conocimiento`; las frases nuevas entran como propuestas revisables. | MIDI mejora el reconocimiento con el uso real, sin reentrenar el modelo. | Requiere aprobación; `aprendido.json` es solo semilla de migración. |
+| **Aprendizaje incremental** | `aprender_ejemplo` y `aprender_palabras` escriben en SQLite para uso explícito; `POST /conocimiento` crea propuestas revisables. Al cerrar el flujo general, `ai/dominios.py` puede crear un dominio completo y `storage/dominios_aprendidos.py` lo publica; `POST /dominios/{clave}/revertir` lo desactiva. | MIDI mejora el reconocimiento con el uso real, sin reentrenar el modelo. | Las propuestas requieren aprobación; el dominio aprendido se puede revertir y `aprendido.json` es solo semilla de migración. |
 | **Máquina de estados** | `nueva_sesion`, `proxima_pregunta`, `registrar_respuesta`, `es_suficiente`, `progreso`. | Garantiza 3–5 preguntas, evita repetir y permite mostrar progreso. | Las preguntas son finitas y curadas por dominio. |
 | **Razonamiento por reglas** | `hay_alarma`, `especialidad_candidata`, `resumen_contexto`, `construir_ficha`. | Aplica criterios clínicos explícitos y auditables. | No sustituye el juicio médico. |
 | **Recuperación de contexto** | `_resolver_paciente`, `_cargar_contexto`, `php_client`. | Personaliza la orientación con controles y patologías reales. | Solo lectura; depende de la disponibilidad de PHP. |
@@ -185,15 +185,15 @@ flowchart LR
 | 3 | FastAPI valida la API key y recupera la sesión. | `verificar_api_key`, `sesiones` | SQLite |
 | 4 | Se recupera el historial reciente y se registra el mensaje del usuario. | `historial_para_gemini`, `agregar_mensaje` | SQLite |
 | 5 | Se detecta el dominio clínico. | `detectar_dominio` | — |
-| 6 | Se resuelve el paciente y se carga su contexto. | `_resolver_paciente`, `_cargar_contexto` | SQLite / PHP |
-| 7 | Se evalúan señales de alarma. | `hay_alarma` | — |
+| 6 | Se evalúan señales de alarma; si hay una, se responde emergencia. | `hay_alarma` | — |
+| 7 | Si no hay alarma, se resuelve el paciente y se carga su contexto. | `_resolver_paciente`, `_cargar_contexto` | SQLite / PHP |
 | 8 | Se elige la siguiente pregunta o se cierra el cuestionario. | `proxima_pregunta`, `es_suficiente` | — |
 | 9 | Se construye la ficha clínica. | `construir_ficha` | — |
 | 10 | El proveedor de IA redacta la orientación. | `proveedor.orientar` | — |
 | 11 | Se valida el JSON contra el esquema y el catálogo. | `RespuestaOrientacion`, `validar_respuesta` | — |
 | 12 | Se agrega la acción sugerida. | `_accion`, `construir_accion` | — |
-| 13 | Se guarda el estado y el mensaje del asistente. | `guardar_estado`, `agregar_mensaje` | SQLite |
-| 14 | Se registra la auditoría. | `auditoria.registrar` | SQLite |
+| 13 | Se calculan confianza, muestra dorada y decisión de revisión. | `ai/confianza.py`, `contar_negaciones` | — |
+| 14 | Se guardan evidencia, mensaje, validación (si aplica), cierre y outbox de auditoría en una unidad de trabajo. | `storage/evidencia.py`, `storage/auditoria.py` | SQLite |
 | 15 | Se devuelve el JSON al proxy y se pinta en el chat. | Exposición / canal | — |
 
 > **Nota de seguridad:** antes del paso 5, `guard.detectar_ataque()` bloquea ataques y devuelve `fuera_de_alcance`. Después, `ai/alcance.py` clasifica temas benignos y `guard.detectar_benigno()` cubre formatos, código o traducción; ambos devuelven `aclaracion`. Al final, `guard.sanitizar_respuesta()` sanea la salida completa.
@@ -221,16 +221,21 @@ sequenceDiagram
 
     ORQ->>KB: detectar_dominio(consulta)
     alt Dominio conocido
-        ORQ->>CLI: buscar_paciente / controles / patologías
-        CLI->>PHP: GET /Api/...
-        PHP-->>CLI: JSON de solo lectura
-        CLI-->>ORQ: contexto clínico
-        ORQ->>KB: evaluar alarma y siguiente pregunta
-        alt Información insuficiente
-            ORQ-->>API: respuesta aclaracion + progreso
-        else Información suficiente
-            ORQ->>LLM: ficha clínica + catálogo
-            LLM-->>ORQ: JSON RespuestaOrientacion
+        ORQ->>KB: evaluar alarma
+        alt Alarma positiva
+            ORQ-->>API: respuesta emergencia
+        else Sin alarma
+            ORQ->>CLI: buscar_paciente / controles / patologías
+            CLI->>PHP: GET /Api/...
+            PHP-->>CLI: JSON de solo lectura
+            CLI-->>ORQ: contexto clínico
+            ORQ->>KB: siguiente pregunta
+            alt Información insuficiente
+                ORQ-->>API: respuesta aclaracion + progreso
+            else Información suficiente
+                ORQ->>LLM: ficha clínica + catálogo
+                LLM-->>ORQ: JSON RespuestaOrientacion
+            end
         end
     else Sin dominio
         ORQ->>LLM: consulta + historial
@@ -238,8 +243,7 @@ sequenceDiagram
     end
 
     ORQ->>ORQ: validar catálogo / acción sugerida
-    API->>SQL: guardar estado + mensaje del asistente
-    API->>SQL: registrar auditoría
+    API->>SQL: UoW: estado + mensaje + evidencia + validación + outbox
     API-->>PHP: JSON RespuestaOrientacion
     PHP-->>UI: render del chat y botón de acción
 ```
@@ -249,13 +253,13 @@ sequenceDiagram
 | ID | Decisión | Justificación | Consecuencia |
 |---|---|---|---|
 | **DA-01** | Separar el motor determinista del LLM. | El LLM no decide cuándo preguntar ni cuándo terminar; eso hace el cuestionario. | Respuestas más reproducibles y auditables. |
-| **DA-02** | Inyectar el catálogo real en el prompt y validarlo después. | Evita sugerir especialidades inexistentes. | Si el catálogo no está disponible, se degrada a `derivar` o `catalogo`. |
+| **DA-02** | Inyectar el catálogo real en el prompt y validarlo después. | Evita sugerir especialidades inexistentes. | Si el catálogo no está disponible, el prompt pide `derivar`; si el modelo sugiere una especialidad inexistente, se degrada a `catalogo`. |
 | **DA-03** | No escribir en MariaDB. | MIDI es un componente de orientación, no el sistema de registro clínico. | Toda escritura clínica queda en PHP. |
-| **DA-04** | Persistir sesiones, memoria y auditoría en SQLite. | Aísla al componente y evita acoplamiento con la base clínica. | Requiere respaldo y retención propios. |
+| **DA-04** | Persistir KB, sesiones, consulta/turno, evidencia, memoria y auditoría en SQLite. | Aísla al componente y evita acoplamiento con la base clínica. | Requiere respaldo y retención propios. |
 | **DA-05** | Usar una cadena de proveedores. | Un pico de demanda o cuota no debe tumbar la demo. | Aumenta la complejidad de configuración y logs. |
 | **DA-06** | Validar la salida con Pydantic y reglas de catálogo. | El modelo puede alucinar o devolver JSON inválido. | Se devuelve una respuesta controlada en lugar de un error. |
 | **DA-07** | Decidir el botón de acción en FastAPI, no en el modelo. | Evita rutas inventadas o acciones no autorizadas. | El botón solo aparece con especialidad válida. |
-| **DA-08** | Mantener herramientas de solo lectura. | Reduce el riesgo de acciones clínicas no autorizadas. | El alta de paciente se confirma en PHP (endpoint propuesto) y la cita se gestiona en el módulo existente. |
+| **DA-08** | Mantener herramientas de solo lectura. | Reduce el riesgo de acciones clínicas no autorizadas. | El alta de paciente se confirma en PHP (`ControllerPacientes::guardarDesdeChatbot`) y la cita se gestiona en el módulo existente. |
 
 ## 2.9 Requisitos no funcionales asociados
 
@@ -267,7 +271,7 @@ sequenceDiagram
 | **RNF-04** | Rendimiento | Caché de catálogo de 10 minutos, embeddings en segundo plano y límite de historial. |
 | **RNF-05** | Trazabilidad | Auditoría append-only con modelo, latencia, dominio y respuesta. |
 | **RNF-06** | Consistencia del contrato | Esquema `RespuestaOrientacion` y validación defensiva. |
-| **RNF-07** | Mantenibilidad | KB en JSON, rutas en `config/modulos.py`, proveedores intercambiables. |
+| **RNF-07** | Mantenibilidad | KB en SQLite (JSON solo como semilla), rutas en `config/modulos.py`, proveedores intercambiables. |
 | **RNF-08** | Explicabilidad | Reglas explícitas, catálogo real y lenguaje no diagnóstico. |
 
 ## 2.10 Límites y observaciones para la defensa
@@ -275,10 +279,10 @@ sequenceDiagram
 | Tema | Estado actual | Implicación |
 |---|---|---|
 | Diagnóstico | Prohibido por prompt y por diseño. | MIDI orienta y deriva; no diagnostica ni receta. |
-| Escritura clínica | No existe desde FastAPI. | El alta de paciente se confirma en PHP (endpoint propuesto); la cita se gestiona en el módulo existente. |
+| Escritura clínica | No existe desde FastAPI. | El alta de paciente se confirma en PHP (`ControllerPacientes::guardarDesdeChatbot`); la cita se gestiona en el módulo existente. |
 | Disponibilidad de citas | No se consulta dentro del chat. | El botón abre el módulo; no reserva. |
 | Memoria vectorizada | Se calcula y se expone por `/memoria/similares`. | La ficha admite `recuerdos`, pero el flujo actual usa la memoria exacta por usuario/paciente. |
-| Aprendizaje | Guarda ejemplos y palabras clave. | No reentrena el modelo; mejora la clasificación simbólica. |
+| Aprendizaje | Guarda ejemplos y palabras clave como propuestas y puede crear dominios completos al cerrar el flujo general. | No reentrena el modelo; mejora la clasificación simbólica y el dominio aprendido se puede revertir. |
 | Dependencia externa | PHP y proveedores de IA. | Si fallan, hay respuestas de respaldo, pero se degrada la orientación. |
 | Auditoría | Append-only local. | Falta definir política formal de retención y borrado. |
 | Seguridad de alcance | `guard.detectar_ataque()` y `guard.sanitizar_respuesta()`; `ai/alcance.py` y `guard.detectar_benigno()` para temas benignos. | La defensa debe explicar la diferencia entre ataque (`fuera_de_alcance`) y tema benigno (`aclaracion`). |

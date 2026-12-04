@@ -133,7 +133,20 @@ function modificarRol()
         $modeloRoles = new ModeloRoles();
         $modeloBitacora = new ModeloBitacora();
 
-        $modeloRoles->setIdRol(unhashId($_POST["id_rol"]));
+        $idRol = (int)unhashId($_POST["id_rol"]);
+        if ($idRol === (int)($_SESSION['id_rol'] ?? 0)) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'No puede modificar el rol que tiene asignado su propio usuario.']);
+            exit;
+        }
+
+        $modeloRoles->setIdRol($idRol);
+        if ($modeloRoles->esSuperadmin()) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'El rol Superadmin no se puede modificar.']);
+            exit;
+        }
+
         $modeloRoles->setNombre($_POST["nombre"]);
         $modeloRoles->setNombreRegistrado($_POST["nombreRegiistrado"]);
         $modeloRoles->setDescripcion($_POST["descripcion"]);
@@ -188,8 +201,26 @@ function eliminarRol()
 
         $input = json_decode(file_get_contents("php://input"), true);
         $id = $input["id"] ?? null;
+        if (empty($id)) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'Debe indicar el rol que desea eliminar.']);
+            exit;
+        }
 
-        $modeloRoles->setIdRol(unhashId($id));
+        $idRol = (int)unhashId($id);
+        if ($idRol === (int)($_SESSION['id_rol'] ?? 0)) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'No puede eliminar el rol que tiene asignado su propio usuario.']);
+            exit;
+        }
+
+        $modeloRoles->setIdRol($idRol);
+        if ($modeloRoles->esSuperadmin()) {
+            http_response_code(409);
+            echo json_encode(['ok' => false, 'error' => 'El rol Superadmin no se puede eliminar.']);
+            exit;
+        }
+
         $eliminacion = $modeloRoles->eliminarRol($idUsuario);
 
         if (is_array($eliminacion) && $eliminacion[0] === "exito") {

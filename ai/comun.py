@@ -10,7 +10,7 @@ from pathlib import Path
 
 from ai.guard import MENSAJE_FUERA_DE_ALCANCE
 from ai.schemas import RespuestaOrientacion
-from config import ETIQUETAS_MODULOS, RUTAS_FRONTEND, ruta_cita_con_especialidad
+from config import ETIQUETAS_MODULOS, RUTAS_FRONTEND, ruta_citas
 import tools.php_client as php_client
 
 
@@ -85,8 +85,8 @@ def construir_accion(r: RespuestaOrientacion) -> dict:
     """Añade el botón de acción. NO lo decide el modelo, lo decide FastAPI."""
     if r.tipo_respuesta == "orientacion" and r.especialidad_sugerida:
         return {
-            "etiqueta": f"Agendar cita con {r.especialidad_sugerida}",
-            "ruta": ruta_cita_con_especialidad(r.especialidad_sugerida),
+            "etiqueta": "Agendar cita",
+            "ruta": ruta_citas(),
             "visible": True,
         }
     if r.tipo_respuesta == "catalogo":
@@ -128,9 +128,16 @@ def validar_respuesta(r: RespuestaOrientacion) -> RespuestaOrientacion:
         r.modulo_sugerido = None
         return r
 
-    # En emergencia, catalogo, datos, navegacion y registro de paciente, la
-    # especialidad va vacía.
-    if r.tipo_respuesta in ("emergencia", "catalogo", "datos", "navegacion", "registro_paciente"):
+    # En emergencia, catalogo, dominios, datos, navegacion y registro de
+    # paciente, la especialidad va vacía.
+    if r.tipo_respuesta in (
+        "emergencia",
+        "catalogo",
+        "dominios",
+        "datos",
+        "navegacion",
+        "registro_paciente",
+    ):
         r.especialidad_sugerida = None
 
     # Navegación: si el módulo no es válido, no se inventa una ruta.

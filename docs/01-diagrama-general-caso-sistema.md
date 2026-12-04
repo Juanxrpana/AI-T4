@@ -1,8 +1,8 @@
 ---
 title: "Diagrama general de casos de uso del sistema"
 subtitle: "Sistema CEM Jehová Rafa · Componente inteligente MIDI"
-version: "1.0"
-date: "2026-11-20"
+version: "1.1"
+date: "2026-12-03"
 ---
 
 # 1. Diagrama general de casos de uso del sistema
@@ -63,7 +63,7 @@ flowchart LR
     %% ================= SISTEMAS EXTERNOS =================
     PHP["Sistema PHP CEMJR<br/>ControllerChat / ControllerApi"]
     IA["Proveedores de IA<br/>Gemini · OpenCode<br/>Groq · OpenAI"]
-    SQL[("SQLite MIDI<br/>sesiones · mensajes<br/>memoria · auditoría")]
+    SQL[("SQLite MIDI<br/>KB · sesiones · consulta/turno<br/>evidencia · memoria · auditoría")]
 
     %% ================= ASOCIACIONES ACTOR-SISTEMA =================
     REC --> CU01
@@ -136,20 +136,20 @@ flowchart LR
 |---|---|---|---|---|---|
 | **CU-01** | Iniciar sesión | Recepcionista, Doctor | Autenticarse en el sistema PHP y abrir el chat. | — | `ControllerChat`, sesión PHP |
 | **CU-02** | Orientar consulta | Recepcionista, Doctor | Enviar el motivo de consulta y recibir una respuesta estructurada. | Incluye CU-03 y CU-05 | `POST /orientar` en `main.py` |
-| **CU-03** | Detectar dominio clínico | MIDI | Clasificar la consulta en dolor torácico, fiebre, dolor abdominal, lesión en la piel o «sin dominio». | `<<include>>` de CU-02 | `ai/cuestionario.py:detectar_dominio` |
+| **CU-03** | Detectar dominio clínico | MIDI | Clasificar la consulta en dolor torácico, fiebre, dolor abdominal, lesión en la piel, un dominio aprendido o «sin dominio». | `<<include>>` de CU-02 | `ai/cuestionario.py:detectar_dominio`, `ai/dominios.py` |
 | **CU-04** | Identificar paciente | Recepcionista, MIDI | Resolver al paciente por cédula o nombre para cargar su contexto. | `<<extend>>` de CU-05 | `_resolver_paciente`, `php_client.buscar_paciente` |
 | **CU-05** | Aplicar cuestionario guiado | MIDI | Realizar entre 3 y 5 preguntas y decidir cuándo hay información suficiente. | `<<include>>` de CU-02 | `_flujo_cuestionario`, `cuestionario.py` |
 | **CU-06** | Evaluar señales de alarma | MIDI | Interrumpir el cuestionario y derivar a emergencia si hay un signo de alarma. | `<<include>>` de CU-05 | `cuestionario.hay_alarma` |
 | **CU-07** | Consultar antecedentes | MIDI | Leer controles y patologías del paciente para contextualizar la orientación. | `<<extend>>` de CU-05 | `_cargar_contexto`, `php_client` |
-| **CU-08** | Recuperar memoria de consultas | MIDI | Reutilizar resúmenes clínicos y búsqueda por similitud. | `<<extend>>` de CU-05 | `storage/memoria.py`, `ai/embeddings.py` |
+| **CU-08** | Recuperar memoria de consultas | MIDI | Reutilizar el resumen clínico exacto por usuario/paciente; la búsqueda por similitud se expone aparte. | `<<extend>>` de CU-05 | `storage/memoria.py`, `ai/embeddings.py`, `GET /memoria/similares` |
 | **CU-09** | Redactar orientación | MIDI | Generar el mensaje final con lenguaje no diagnóstico. | `<<include>>` de CU-05 | `proveedor.orientar`, `guia.md` |
 | **CU-10** | Sugerir especialidad y pruebas | MIDI | Asociar el caso a una especialidad real del catálogo y a pruebas orientativas. | `<<include>>` de CU-09 | `especialidad_candidata`, `validar_respuesta` |
 | **CU-11** | Ofrecer acción de cita | MIDI | Devolver el botón que abre el módulo de citas con la especialidad preseleccionada. | `<<extend>>` de CU-10 | `_accion`, `config/modulos.py` |
 | **CU-12** | Consultar catálogo y directorio | Recepcionista, Doctor | Ver especialidades disponibles y doctores por especialidad. | — | `get_catalogo_especialidades`, `listar_doctores` |
 | **CU-13** | Navegar a módulos | Recepcionista, Doctor | Abrir un módulo del sistema PHP mediante un botón de acción. | — | `RUTAS_FRONTEND`, `ETIQUETAS_MODULOS` |
-| **CU-14** | Registrar borrador de paciente | Recepcionista | Recoger los datos y devolver un borrador para que PHP confirme el alta (endpoint PHP propuesto). | — | `guia.md`, `RespuestaOrientacion.paciente_borrador` |
+| **CU-14** | Registrar borrador de paciente | Recepcionista | Recoger los datos y devolver un borrador para que PHP confirme el alta (`ControllerPacientes::guardarDesdeChatbot`). | — | `guia.md`, `RespuestaOrientacion.paciente_borrador` |
 | **CU-15** | Auditar consultas | Administrador / Auditor | Consultar el registro append-only de consultas, modelo, latencia y respuesta. | — | `auditoria.registrar`, `GET /auditoria` |
-| **CU-16** | Administrar conocimiento | Administrador / Auditor | Añadir ejemplos y palabras clave a un dominio sin tocar código. | — | `GET/POST /conocimiento` |
+| **CU-16** | Administrar conocimiento | Administrador / Auditor | Proponer ejemplos y palabras clave para un dominio; se aplican tras aprobación. | — | `GET/POST /conocimiento`, `GET /propuestas` |
 | **CU-17** | Gestionar memoria | Administrador / Auditor | Consultar memorias similares o borrar la memoria de un usuario/paciente. | — | `GET /memoria/similares`, `DELETE /memoria` |
 
 ## 1.5 Caso de uso central: CU-02 «Orientar consulta»
@@ -161,7 +161,7 @@ flowchart LR
 | **Caso de uso** | CU-02 — Orientar consulta |
 | **Actores** | Recepcionista (primario), MIDI (sistema), PHP CEMJR (secundario), proveedor de IA (secundario) |
 | **Precondición** | El usuario tiene sesión activa en PHP; el proxy envía `X-API-Key` válida y los headers `X-Usuario-Id`, `X-Usuario-Rol` y `X-Usuario-Nombre`. |
-| **Postcondición** | Se devuelve un JSON `RespuestaOrientacion`; la sesión, los mensajes y la auditoría quedan persistidos en SQLite. |
+| **Postcondición** | Se devuelve un JSON `RespuestaOrientacion`; la sesión, los mensajes, la consulta/turno, la evidencia y la auditoría quedan persistidos en SQLite. |
 | **Frecuencia** | Alta; es el flujo principal del asistente. |
 
 ### 1.5.2 Flujo principal
@@ -171,12 +171,12 @@ flowchart LR
 3. FastAPI valida la API key y recupera la sesión y el historial reciente.
 4. MIDI detecta el dominio clínico mediante palabras clave y similitud con ejemplos aprendidos.
 5. Si hay dominio, inicia o continúa el cuestionario guiado.
-6. Si el motivo contiene una cédula, MIDI busca al paciente y carga controles y patologías.
-7. MIDI evalúa señales de alarma; si existen, responde `emergencia` y no hace más preguntas.
+6. MIDI evalúa señales de alarma; si existen, responde `emergencia` y no hace más preguntas.
+7. Si no hay alarma y el motivo contiene una cédula, MIDI busca al paciente y carga controles y patologías.
 8. Si no hay alarma, formula la siguiente pregunta del dominio y devuelve `aclaracion` con el progreso.
 9. Cuando hay información suficiente, construye la ficha clínica y la envía al proveedor de IA.
 10. El proveedor devuelve un JSON; MIDI lo valida contra el esquema y el catálogo real de especialidades.
-11. MIDI agrega la acción sugerida (agendar cita o ver catálogo) y persiste estado, mensajes y auditoría.
+11. MIDI agrega la acción sugerida (agendar cita o ver catálogo) y persiste estado, mensajes, evidencia, validación (si aplica) y auditoría en una sola transacción.
 12. El navegador pinta la respuesta y, si aplica, muestra el botón de acción.
 
 > **Nota de seguridad:** antes del flujo principal, `guard.detectar_ataque()` bloquea ataques y devuelve `fuera_de_alcance`; `ai/alcance.py` y `guard.detectar_benigno()` clasifican temas benignos y devuelven `aclaracion`. Al final, `guard.sanitizar_respuesta()` sanea la salida. Son caminos adicionales que no sustituyen al cuestionario.
@@ -189,8 +189,8 @@ flowchart LR
 | **Paciente no encontrado** | Se pregunta la cédula una sola vez; si no se obtiene, se continúa sin historial clínico. |
 | **Emergencia** | Se responde de inmediato con `tipo_respuesta: "emergencia"` y se recomienda acudir a Emergencia. |
 | **Especialidad inexistente** | La respuesta se degrada a `catalogo` y se muestran las especialidades reales. |
-| **Fallo del proveedor principal** | Se recorre la cadena de respaldo configurada; si todos fallan, se devuelve `derivar` con un mensaje controlado. |
-| **Catálogo no disponible** | El prompt indica «catálogo no disponible» y la respuesta se orienta a `derivar`. |
+| **Fallo del proveedor principal** | Se recorre la cadena de respaldo configurada. Si todos fallan al cerrar el cuestionario, `_finalizar` devuelve una `orientacion` genérica; en el cierre general, `_cierre_general` devuelve `derivar`. |
+| **Catálogo no disponible** | El prompt indica «catálogo no disponible» y pide `derivar`; FastAPI no inventa especialidades y valida lo que devuelva el modelo. |
 | **Sesión ya completada** | El siguiente mensaje inicia una nueva consulta. |
 
 ### 1.5.4 Excepciones
@@ -201,7 +201,7 @@ flowchart LR
 | Servicio sin configurar | `503` — «Servicio no configurado». |
 | Error no controlado en el procesamiento | Se registra en el log y se devuelve `derivar` con mensaje de reintento. |
 | Respuesta del modelo no parseable | Se devuelve `derivar` con mensaje de consulta médica. |
-| Fallo al registrar auditoría | Se registra en el log; no se interrumpe la respuesta al usuario. |
+| Fallo al registrar auditoría | La auditoría se escribe dentro de la unidad de trabajo del turno; si falla, se revierte todo y se devuelve `503` reintentable con el mismo `peticion_id`. |
 
 ## 1.6 Matriz de trazabilidad actor — caso de uso
 

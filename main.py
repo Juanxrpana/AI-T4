@@ -21,7 +21,7 @@ import ai.alcance as alcance
 import ai.guard as guard
 import tools.php_client as php_client
 from ai import crear_proveedor
-from config import settings, ruta_cita_con_especialidad, RUTAS_FRONTEND
+from config import settings, ruta_citas, RUTAS_FRONTEND
 from storage import init_db
 from storage import auditoria, conocimiento, dominios_aprendidos, evidencia, memoria, propuestas, sesiones, validaciones
 from storage.db import conectar as conectar_db, unidad_de_trabajo
@@ -158,13 +158,131 @@ def _extraer_cedula(texto: str) -> str | None:
     return m.group(1) if m else None
 
 
+_PEDIR_CIERRE = re.compile(
+    r"\b(finaliza|finaliz[oa]|finalizaron|termina|termin[oa]|terminaron|"
+    r"cierra|cerr[oa]|acaba|acab[oa]|acabaron)\b"
+    r".{0,40}\b(preguntas|consulta|cuestionario|entrevista)\b"
+    r"|\b(ya\s+)?(termine|terminé|acabe|acabé|finalice|finalicé)\b"
+    r"|\b(finaliza|cierra|termina)\s*(ya|ahora|de una vez)?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _pide_cierre(texto: str) -> bool:
+    """Detecta un cierre explícito del usuario en el flujo general."""
+    return bool(_PEDIR_CIERRE.search((texto or "").strip()))
+
+
+_PEDIR_REGISTRO = re.compile(
+    r"\b(registrar|registro|registra|alta|agregar|crear)\b.{0,40}\bpacientes?\b",
+    re.IGNORECASE,
+)
+
+_CANCELAR_REGISTRO = re.compile(
+    r"\b(cancelar|cancela|olvidar|olvida|dejar|deja)\b.{0,20}\bregistro\b",
+    re.IGNORECASE,
+)
+
+_PEDIR_DOMINIOS = re.compile(
+    r"\bdominios?\b"
+    r"|\b(qué|que|cuáles|cuales|lista|listar|muestra|muéstrame|dime)\b"
+    r".{0,40}\b(temas?|enfermedades|cuadros|síntomas|sintomas)\b"
+    r".{0,40}\b(maneja|atiende|orienta|cubre|disponibles|hay|existen|puede|puedes)\b",
+    re.IGNORECASE,
+)
+
+
+def _pide_dominios(texto: str) -> bool:
+    """Detecta la pregunta por los dominios clínicos disponibles."""
+    return bool(_PEDIR_DOMINIOS.search((texto or "").strip()))
+
+
+def _pide_registro(texto: str) -> bool:
+    """Detecta la intención de registrar un paciente."""
+    return bool(_PEDIR_REGISTRO.search((texto or "").strip()))
+
+
+def _cancela_registro(texto: str) -> bool:
+    return bool(_CANCELAR_REGISTRO.search((texto or "").strip()))
+
+
+def _sin_accion() -> dict:
+    return {"etiqueta": "", "ruta": "", "visible": False}
+
+
+def _limpiar_respuesta_registro(respuesta: dict, tipo: str = "aclaracion") -> None:
+    """Quita la orientación clínica y el botón de citas durante un registro."""
+    respuesta["tipo_respuesta"] = tipo
+    respuesta["especialidad_sugerida"] = None
+    respuesta["especialidades_disponibles"] = []
+    respuesta["posibles_asociaciones"] = []
+    respuesta["a_descartar"] = []
+    respuesta["pruebas_sugeridas"] = []
+    respuesta["recomendacion"] = ""
+    respuesta["modulo_sugerido"] = None
+    respuesta["accion_sugerida"] = _sin_accion()
+    respuesta["progreso"] = 0
+
+
 def _accion(especialidad: str | None) -> dict:
     if not especialidad:
         return {"etiqueta": "", "ruta": "", "visible": False}
     return {
-        "etiqueta": f"Agendar cita con {especialidad}",
-        "ruta": ruta_cita_con_especialidad(especialidad),
+        "etiqueta": "Agendar cita",
+        "ruta": ruta_citas(),
         "visible": True,
+    }
+
+
+def _respuesta_registro_cancelado() -> dict:
+    return {
+        "tipo_respuesta": "aclaracion",
+        "mensaje": (
+            "Registro cancelado. Dime el motivo de consulta médica o el trámite "
+            "que necesitas."
+        ),
+        "especialidad_sugerida": None,
+        "especialidades_disponibles": [],
+        "pregunta_aclaratoria": "¿Cuál es el motivo de consulta?",
+        "pregunta_activa": "¿Cuál es el motivo de consulta?",
+        "posibles_asociaciones": [],
+        "a_descartar": [],
+        "pruebas_sugeridas": [],
+        "recomendacion": "",
+        "observacion": "",
+        "modulo_sugerido": None,
+        "progreso": 0,
+        "informacion_recopilada": {},
+        "accion_sugerida": _sin_accion(),
+    }
+
+
+def _respuesta_dominios() -> dict:
+    nombres = sorted(
+        (cfg.get("nombre") or clave)
+        for clave, cfg in cuestionario.dominios().items()
+    )
+    return {
+        "tipo_respuesta": "dominios",
+        "mensaje": (
+            "Estos son los dominios clínicos que MIDI puede orientar:"
+            if nombres
+            else "No hay dominios clínicos activos."
+        ),
+        "especialidad_sugerida": None,
+        "especialidades_disponibles": [],
+        "dominios_disponibles": nombres,
+        "pregunta_aclaratoria": "",
+        "pregunta_activa": "",
+        "posibles_asociaciones": [],
+        "a_descartar": [],
+        "pruebas_sugeridas": [],
+        "recomendacion": "",
+        "observacion": "",
+        "modulo_sugerido": None,
+        "progreso": 0,
+        "informacion_recopilada": {},
+        "accion_sugerida": _sin_accion(),
     }
 
 
@@ -502,21 +620,42 @@ async def _flujo_cuestionario(consulta: str, estado: dict, usuario: dict) -> dic
 
 async def _flujo_general(consulta: str, historial_previo: list[dict], estado: dict) -> dict:
     """Flujo con Gemini para síntomas fuera de los dominios del cuestionario."""
+    registrando = bool(estado.get("registro_paciente"))
     usadas = int(estado.get("preguntas_generales", 0))
-    estado.setdefault("motivo_general", (consulta or "").strip())
 
-    # La respuesta actual contesta la pregunta anterior del flujo general.
-    pendiente = estado.get("pregunta_general_pendiente")
-    if pendiente:
-        estado.setdefault("qa_general", []).append(
-            {"pregunta": pendiente, "respuesta": (consulta or "").strip()}
-        )
-        estado["pregunta_general_pendiente"] = None
+    if not registrando:
+        estado.setdefault("motivo_general", (consulta or "").strip())
 
-    if usadas >= MAX_PREGUNTAS_GENERAL:
-        return await _cierre_general(consulta, historial_previo, estado)
+        # La respuesta actual contesta la pregunta anterior del flujo general.
+        pendiente = estado.get("pregunta_general_pendiente")
+        if pendiente:
+            estado.setdefault("qa_general", []).append(
+                {"pregunta": pendiente, "respuesta": (consulta or "").strip()}
+            )
+            estado["pregunta_general_pendiente"] = None
+
+        if usadas >= MAX_PREGUNTAS_GENERAL:
+            return await _cierre_general(consulta, historial_previo, estado)
+
+        if _pide_cierre(consulta) and estado.get("qa_general"):
+            return await _cierre_general(consulta, historial_previo, estado)
 
     respuesta = await proveedor.orientar(consulta, historial=historial_previo or None)
+
+    if registrando:
+        respuesta["accion_sugerida"] = _sin_accion()
+        respuesta["progreso"] = 0
+        tipo = respuesta.get("tipo_respuesta")
+        if tipo == "registro_paciente" and isinstance(
+            respuesta.get("paciente_borrador"), dict
+        ):
+            estado["completo"] = True
+            _limpiar_respuesta_registro(respuesta, tipo="registro_paciente")
+        elif tipo not in {"fuera_de_alcance", "emergencia"}:
+            # El registro no es una consulta clínica: sin especialidad, pruebas
+            # ni botón de citas. Se conserva el mensaje y la pregunta del modelo.
+            _limpiar_respuesta_registro(respuesta)
+        return respuesta
 
     if respuesta.get("tipo_respuesta") == "aclaracion":
         usadas += 1
@@ -526,10 +665,25 @@ async def _flujo_general(consulta: str, historial_previo: list[dict], estado: di
             or respuesta.get("pregunta_activa")
             or ""
         )
-        # Se reserva el 100% para el cierre.
-        respuesta["progreso"] = min(90, int(round(100 * usadas / MAX_PREGUNTAS_GENERAL)))
+        # El flujo general no es el cuestionario: no debe pintar progreso.
+        respuesta["progreso"] = 0
     elif respuesta.get("tipo_respuesta") != "fuera_de_alcance":
         estado["completo"] = True
+        # El modelo puede concluir antes del límite (por ejemplo, si el usuario
+        # describe todo en un solo mensaje). Se pide el bloque de dominio sin
+        # cambiar la respuesta visible, solo si el motivo es clínico.
+        motivo_aprendizaje = estado.get("motivo_general") or consulta
+        if (
+            respuesta.get("tipo_respuesta") in {"orientacion", "derivar", "catalogo"}
+            and not respuesta.get("dominio_aprendido")
+            and aprendizaje.tokens_clinicos(motivo_aprendizaje)
+        ):
+            try:
+                cierre = await _cierre_general(consulta, historial_previo, estado)
+                if cierre.get("dominio_aprendido"):
+                    respuesta["dominio_aprendido"] = cierre["dominio_aprendido"]
+            except Exception:
+                logger.exception("No se pudo completar el dominio aprendido")
 
     return respuesta
 
@@ -546,9 +700,10 @@ async def _cierre_general(consulta: str, historial_previo: list[dict], estado: d
         "clínica breve en español, por ejemplo \"Dolor de garganta\"), "
         "\"especialidad\" "
         "(especialidad médica real que corresponda, aunque el centro no la tenga "
-        "registrada), \"palabras_clave\" (de 2 a 6 frases que usaría el paciente) "
-        "y \"senal_alarma\" (de 0 a 6). No inventes un dominio si el cuadro es "
-        "vago o no es clínico."
+        "registrada), \"palabras_clave\" (de 2 a 6 frases que usaría el paciente), "
+        "\"preguntas\" (de 3 a 5 preguntas clínicas del cuestionario, aunque ya se "
+        "hayan respondido en la conversación) y \"senal_alarma\" (de 0 a 6). No "
+        "inventes un dominio si el cuadro es vago o no es clínico."
     )
 
     try:
@@ -600,6 +755,9 @@ async def _procesar(consulta: str, historial_previo: list[dict], estado: dict, u
     if not clasificacion["permitido"]:
         return _respuesta_alcance(estado, clasificacion["categoria"])
 
+    if _pide_dominios(consulta):
+        return _respuesta_dominios()
+
     # Segunda capa benigna: formatos, código, traducción y temas técnicos que
     # `alcance` no clasifica. No es un ataque de seguridad; se responde como
     # aclaración para pedir el motivo médico.
@@ -609,6 +767,15 @@ async def _procesar(consulta: str, historial_previo: list[dict], estado: dict, u
     # Si la sesión ya cerró un cuestionario, cada mensaje nuevo inicia otra consulta.
     if estado.get("completo"):
         estado.clear()
+
+    # Registro de paciente: es un flujo de datos, no una consulta clínica.
+    if _cancela_registro(consulta) and estado.get("registro_paciente"):
+        estado.clear()
+        return _respuesta_registro_cancelado()
+    if _pide_registro(consulta):
+        estado["registro_paciente"] = True
+    if estado.get("registro_paciente"):
+        return await _flujo_general(consulta, historial_previo, estado)
 
     if not estado.get("dominio"):
         # Si ya empezó el flujo general (ya hizo preguntas), no cambiamos de
@@ -753,6 +920,12 @@ async def orientar(
     respuesta = _sanear_salida(respuesta)
     respuesta = guard.sanitizar_respuesta(respuesta)
 
+    # Durante el registro de paciente no se ofrece cita ni cuestionario.
+    if estado.get("registro_paciente"):
+        respuesta["accion_sugerida"] = _sin_accion()
+        if respuesta.get("tipo_respuesta") != "emergencia":
+            respuesta["progreso"] = 0
+
     # Guardamos también la pregunta para que el historial no la pierda y el
     # modelo no repita lo mismo en el siguiente turno.
     texto_asistente = (respuesta.get("mensaje") or "").strip()
@@ -763,6 +936,8 @@ async def orientar(
     tipo_respuesta = respuesta.get("tipo_respuesta")
     if tipo_respuesta == "fuera_de_alcance":
         origen_respuesta = "guard"
+    elif tipo_respuesta == "dominios":
+        origen_respuesta = "kb"
     else:
         origen_respuesta = "cuestionario" if estado.get("dominio") else "llm"
     dominio = estado.get("dominio")
@@ -809,7 +984,7 @@ async def orientar(
         motivos.append("degradado")
 
     # La revisión es opcional y posterior: no bloquea la respuesta.
-    if tipo_respuesta in ("aclaracion", "fuera_de_alcance"):
+    if tipo_respuesta in ("aclaracion", "fuera_de_alcance", "dominios"):
         revision = False
         motivo_revision = None
     elif motivos:
@@ -832,16 +1007,24 @@ async def orientar(
     # cuestionario de dominio, y con los filtros de `ai.dominios`.
     candidato_dominio = None
     if bloque_aprendizaje and not estado.get("dominio"):
+        diagnostico: list[str] = []
         try:
             candidato_dominio = aprendizaje.construir_candidato(
                 estado,
                 {**respuesta, "dominio_aprendido": bloque_aprendizaje},
                 cuestionario.dominios(),
                 await dominios_aprendidos.config(),
+                diagnostico=diagnostico,
             )
         except Exception:
             logger.exception("No se pudo evaluar el dominio aprendido")
-        if candidato_dominio:
+        if not candidato_dominio:
+            logger.info(
+                "Dominio no aprendido (session=%s): %s",
+                session_id,
+                "; ".join(diagnostico) or "sin motivo",
+            )
+        else:
             estado["dominios_aprendidos"] = (
                 int(estado.get("dominios_aprendidos", 0)) + 1
             )
@@ -915,8 +1098,8 @@ async def orientar(
                 db=db,
             )
 
-            # `aclaracion` mantiene la consulta abierta; el resto la cierra.
-            if tipo_respuesta and tipo_respuesta != "aclaracion":
+            # `aclaracion` y `dominios` mantienen la consulta abierta; el resto la cierra.
+            if tipo_respuesta and tipo_respuesta not in ("aclaracion", "dominios"):
                 await sesiones.cerrar_consulta(
                     consulta["id"], tipo_respuesta, db=db
                 )

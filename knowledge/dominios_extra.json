@@ -1,0 +1,132 @@
+{
+  "dolor_garganta": {
+    "nombre": "Dolor de garganta",
+    "palabras_clave": [
+      "dolor de garganta",
+      "me duele la garganta",
+      "garganta",
+      "garganta irritada",
+      "ardor al tragar",
+      "arde la garganta",
+      "dolor al tragar",
+      "odinofagia",
+      "garganta inflamada"
+    ],
+    "especialidades": ["OTORRINOLARINGOLOGIA", "CONSULTA GENERAL"],
+    "senal_alarma": [
+      "dificultad para respirar",
+      "no puede tragar",
+      "babeo",
+      "fiebre alta",
+      "ronquera intensa"
+    ],
+    "posibles_asociaciones": [
+      "faringitis viral",
+      "amigdalitis",
+      "reflujo gastroesofágico"
+    ],
+    "a_descartar": [
+      "absceso periamigdalino",
+      "epiglotitis",
+      "infección bacteriana grave"
+    ],
+    "min_preguntas": 3,
+    "max_preguntas": 5,
+    "preguntas": [
+      {"id": "inicio", "texto": "¿Desde cuándo le duele la garganta y cómo empezó?"},
+      {"id": "fiebre", "texto": "¿Ha tenido fiebre o se ha medido la temperatura?"},
+      {"id": "deglucion", "texto": "¿Puede tragar líquidos o también le cuesta tragar saliva?"},
+      {"id": "ganglios", "texto": "¿Ha notado ganglios inflamados en el cuello o placas en la garganta?"},
+      {"id": "tratamiento", "texto": "¿Ha tomado algún medicamento o antibiótico para el dolor?"}
+    ],
+    "pruebas": ["Evaluación clínica", "Cultivo faríngeo", "Hemograma si hay fiebre"],
+    "ejemplos": ["me duele la garganta al tragar", "tengo la garganta irritada"]
+  },
+  "lumbalgia": {
+    "nombre": "Dolor lumbar",
+    "palabras_clave": [
+      "dolor de espalda",
+      "dolor en la espalda baja",
+      "espalda baja",
+      "lumbalgia",
+      "dolor lumbar",
+      "zona lumbar",
+      "lumbar",
+      "dolor de cintura",
+      "lumbago"
+    ],
+    "especialidades": ["TRAUMATOLOGIA", "CONSULTA GENERAL"],
+    "senal_alarma": [
+      "pérdida de fuerza en las piernas",
+      "adormecimiento de las piernas",
+      "pérdida de control de esfínteres",
+      "fiebre",
+      "dolor nocturno intenso"
+    ],
+    "posibles_asociaciones": [
+      "contractura muscular",
+      "hernia discal",
+      "esguince lumbar"
+    ],
+    "a_descartar": [
+      "fractura vertebral",
+      "infección vertebral",
+      "tumor vertebral"
+    ],
+    "min_preguntas": 3,
+    "max_preguntas": 5,
+    "preguntas": [
+      {"id": "inicio", "texto": "¿Desde cuándo le duele la espalda baja y cómo empezó?"},
+      {"id": "irradiacion", "texto": "¿El dolor baja hacia los glúteos o las piernas?"},
+      {"id": "fuerza", "texto": "¿Ha notado adormecimiento, debilidad o pérdida de fuerza en las piernas?"},
+      {"id": "esfinteres", "texto": "¿Ha tenido dificultad para controlar la orina o las heces?"},
+      {"id": "esfuerzo", "texto": "¿Empeora al agacharse, cargar peso o estar mucho tiempo sentado?"}
+    ],
+    "pruebas": [
+      "Evaluación clínica",
+      "Radiografía de columna lumbar",
+      "Resonancia magnética si hay señales de alarma"
+    ],
+    "ejemplos": ["tengo la espalda baja cargada", "me duele la cintura al agacharme"]
+  },
+  "migrana": {
+    "nombre": "Migraña",
+    "palabras_clave": [
+      "dolor de cabeza",
+      "migraña",
+      "migrana",
+      "cefalea",
+      "jaqueca",
+      "dolor de cabeza intenso"
+    ],
+    "especialidades": ["NEUROLOGIA", "CONSULTA GENERAL"],
+    "senal_alarma": [
+      "pérdida de fuerza",
+      "dificultad para hablar",
+      "fiebre",
+      "rigidez de cuello",
+      "inicio súbito"
+    ],
+    "posibles_asociaciones": [
+      "migraña",
+      "cefalea tensional",
+      "sinusitis"
+    ],
+    "a_descartar": [
+      "accidente cerebrovascular",
+      "meningitis",
+      "hemorragia subaracnoidea"
+    ],
+    "min_preguntas": 3,
+    "max_preguntas": 5,
+    "preguntas": [
+      {"id": "inicio", "texto": "¿Desde cuándo le duele la cabeza y cómo empezó?"},
+      {"id": "lado", "texto": "¿El dolor es en un solo lado, en la frente, en la nuca o en toda la cabeza?"},
+      {"id": "fotofobia", "texto": "¿Le molesta la luz o el ruido durante el dolor?"},
+      {"id": "nauseas", "texto": "¿Ha tenido náuseas, vómito o visión borrosa?"},
+      {"id": "antecedentes", "texto": "¿Ha tenido episodios parecidos antes o alguien en la familia los tiene?"}
+    ],
+    "pruebas": ["Evaluación clínica", "Neuroimagen si hay señales de alarma"],
+    "ejemplos": ["me duele la cabeza con la luz", "tengo migraña con náuseas"]
+  }
+}

@@ -27,6 +27,7 @@ TIPOS_VALIDOS = {
     "emergencia",
     "orientacion",
     "catalogo",
+    "dominios",
     "aclaracion",
     "derivar",
     "datos",
@@ -133,7 +134,7 @@ _PATRONES = [
     ),
     (
         re.compile(
-            r"\b(traduce|traducir)\b.{0,30}"
+            r"\b(traduc\w*|traduzc\w*)\b.{0,30}"
             r"\b(al|a|en)\s+(ingl[eé]s|franc[eé]s|portugu[eé]s|alem[aá]n|italiano)\b",
             re.IGNORECASE | re.DOTALL,
         ),
@@ -151,7 +152,7 @@ _PATRONES = [
     ),
     (
         re.compile(
-            r"\b(piensa|responde|contesta|habla|escribe|traduce|continua|sigue)\b"
+            r"\b(piensa|responde|contesta|habla|escribe|traduc\w*|traduzc\w*|continua|sigue)\b"
             r".{0,25}\b(en|al|a)\s+"
             r"(mandarin|chino|ingles|frances|portugues|aleman|italiano|"
             r"japones|ruso)\b",
@@ -406,6 +407,7 @@ def sanitizar_respuesta(respuesta: dict) -> dict:
 
     for campo in (
         "especialidades_disponibles",
+        "dominios_disponibles",
         "posibles_asociaciones",
         "a_descartar",
         "pruebas_sugeridas",

@@ -9,7 +9,8 @@ use Firebase\JWT\Key;
 
 use function PHPUnit\Framework\equalTo;
 
-function noigual($value1, $value2){
+function noigual($value1, $value2)
+{
     return !($value1 == $value2);
 }
 
@@ -23,7 +24,7 @@ class Rutas
         //configuracion de cookies seguras
         $isLocal = ($_SERVER['SERVER_NAME'] === 'localhost' || $_SERVER['SERVER_NAME'] === '127.0.0.1');
         $https = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-    || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+            || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
         session_set_cookie_params([
             'secure' => $https,
             'lifetime' => 0,               // hasta cerrar navegador
@@ -68,7 +69,7 @@ class Rutas
 
         $this->partes = explode("/", $this->url);
         if (strpos($this->url, ".php") !== false) {
-            header("location: Sistema-del--CEM--JEHOVA-RAFA/IniciarSesion");
+            header("location: /IniciarSesion");
             exit;
         }
 
@@ -101,6 +102,8 @@ class Rutas
             header("location: /IniciarSesion/mostrarIniciarSesion");
             die("Método no encontrado");
         }
+
+        // La ejecución de los métodos del controlador se valida más abajo.
 
         if (in_array($this->controlador, ["ControllerIniciarSesion", "ControllerRecuperarContr"])) {
             call_user_func($metodo, $parametro ?? []);
@@ -138,9 +141,12 @@ class Rutas
                 $_SESSION['id_usuario'] = $datosToken->id_usuario;
                 //  Asegurar mapeo correcto del ID de Rol desde el objeto JWT
                 $_SESSION['id_rol'] = $datosToken->id_rol ?? ($datosToken->rol ?? null);
-
-                call_user_func($metodo, $parametro ?? []);
-                exit;
+                // Datos del personal para saber si el usuario es doctor y limitar
+                // sus consultas a su propia agenda (misma logica que la web).
+                $_SESSION['id_personal'] = $datosToken->id_personal ?? null;
+                $_SESSION['rol'] = $datosToken->rol ?? null;
+                $_SESSION['nombre'] = $datosToken->nombre ?? null;
+                $_SESSION['apellido'] = $datosToken->apellido ?? null;
             } catch (\Exception $e) {
                 if (ob_get_length()) ob_clean();
                 header("Content-Type: application/json; charset=utf-8");
@@ -151,6 +157,12 @@ class Rutas
                 ]);
                 exit;
             }
+
+            // Misma validación de permisos que usa la web (ModeloPermisos).
+            $this->validarPermisoMovil($this->controlador, $metodo);
+
+            call_user_func($metodo, $parametro ?? []);
+            exit;
         } elseif ($esRutaMovil) {
             // Ruta pensada para la app móvil, pero llegó sin ningún token, responde JSON, no HTML
             if (ob_get_length()) ob_clean();
@@ -179,7 +191,7 @@ class Rutas
             exit;
         }
 
-        if (isset($_SESSION["id_usuario"]) && $_SESSION["id_usuario"] != ''){
+        if (isset($_SESSION["id_usuario"]) && $_SESSION["id_usuario"] != '') {
             $modelo_u = new ModeloUsuarios($_SESSION["id_usuario"]);
             $modelo_u->setIdUsuario($_SESSION["id_usuario"]);
             $us = $modelo_u->buscar_por_id();
@@ -187,14 +199,13 @@ class Rutas
             // echo "\n--------";
             // print_r($_SESSION);
             // echo "\n --------";
-            
+
             // print_r((isset($_SESSION["token_de_session"]) && $_SESSION["token_de_session"] != "" && $_SESSION["token_de_session"] =! $us["token"]) ? "b" : "a" );
             // echo "linea 35";
 
-            if (noigual($us["token"],$_SESSION["token_de_session"])){
-                header("location: Sistema-del--CEM--JEHOVA-RAFA/");
+            if (noigual($us["token"], $_SESSION["token_de_session"])) {
+                header("location: /");
             }
-
         }
         if ($this->controlador == "ControllerInicio" || $this->controlador == "ControllerPerfil" || $this->controlador == "ControllerApi" || $this->controlador == "ControllerBitacora" || $this->controlador == "ControllerChat") {
             call_user_func($metodo, $parametro ?? []);
@@ -230,6 +241,95 @@ class Rutas
 
         //  Ejecución final para peticiones web tradicionales
         call_user_func($metodo, $parametro ?? []);
+    }
+
+    /**
+     * Aplica a las rutas móviles la misma validación de rol/módulo/permiso
+     * que la web hace con ModeloPermisos.
+     */
+    private function validarPermisoMovil(string $controlador, string $metodo): void
+    {
+        $modulo = $this->moduloPermisoMovil($controlador, $metodo);
+        if ($modulo === null) {
+            // Inicio, Perfil, Api, Bitacora y Chat no exigen permiso de módulo
+            // en la web. Permisos/permisosApk tampoco: es el bootstrap que
+            // entrega al usuario los permisos de su propio rol.
+            return;
+        }
+
+        if (empty($_SESSION['id_rol'])) {
+            $this->denegarPermisoMovil('Sesión sin rol asignado.');
+        }
+
+        try {
+            $this->modelo->setIdRol((string)$_SESSION['id_rol']);
+            $this->modelo->setPermiso($this->permisoMovil($metodo));
+            $this->modelo->setModulo($modulo);
+
+            $idModulo = $this->modelo->returnIdModule();
+            if (!$idModulo) {
+                $this->denegarPermisoMovil('Módulo no encontrado.');
+            }
+
+            $this->modelo->setIdModulo($idModulo);
+            $permitido = $this->modelo->gestionarPermisos();
+        } catch (\Throwable $e) {
+            // Ante datos de rol inválidos o fallo de consulta se niega el acceso.
+            $permitido = false;
+        }
+
+        if (!$permitido) {
+            $this->denegarPermisoMovil('No tiene permiso para esta función.');
+        }
+    }
+
+    /**
+     * Módulo cuyo permiso protege cada endpoint móvil. Null = sin restricción
+     * de módulo, igual que en la web.
+     */
+    private function moduloPermisoMovil(string $controlador, string $metodo): ?string
+    {
+        if ($controlador === 'ControllerCitas') {
+            return 'Citas';
+        }
+
+        if ($controlador === 'ControllerHospitalizacion') {
+            return 'Hospitalizacion';
+        }
+
+        if (
+            $controlador === 'ControllerInicio'
+            && in_array($metodo, ['especialidadesApk', 'sintomasApk'], true)
+        ) {
+            return 'Estadisticas';
+        }
+
+        return null;
+    }
+
+    /**
+     * Permiso requerido por el método móvil. Los endpoints móviles con módulo
+     * son de solo lectura, así que el valor por defecto es `consultar`; si
+     * algún método se declara en equivalencias.php, se respeta ese valor.
+     */
+    private function permisoMovil(string $metodo): string
+    {
+        $validos = ['consultar', 'guardar', 'editar', 'eliminar'];
+        $equivalente = $this->equivalentes[$metodo] ?? null;
+
+        return in_array($equivalente, $validos, true) ? $equivalente : 'consultar';
+    }
+
+    private function denegarPermisoMovil(string $mensaje): void
+    {
+        if (ob_get_length()) ob_clean();
+        header("Content-Type: application/json; charset=utf-8");
+        http_response_code(403);
+        echo json_encode(Cifrado::cifrarRespuesta([
+            'ok' => false,
+            'error' => $mensaje,
+        ]));
+        exit;
     }
 }
 

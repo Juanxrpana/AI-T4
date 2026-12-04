@@ -60,6 +60,19 @@ class ModeloPermisos extends ModelBase
         return array_column(is_array($modulos) ? $modulos : [], 'nombre');
     }
 
+    /**
+     * Mapa de módulos permitidos por cada permiso para el rol actual.
+     * Reutiliza modulosConPermiso(), el mismo método que arma el menú web.
+     */
+    public function mapaPermisos(): array
+    {
+        $mapa = [];
+        foreach (['consultar', 'guardar', 'editar', 'eliminar'] as $permiso) {
+            $mapa[$permiso] = $this->modulosConPermiso($permiso);
+        }
+        return $mapa;
+    }
+
 
     public function returnModules()
     {

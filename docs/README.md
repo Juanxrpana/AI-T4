@@ -1,8 +1,8 @@
 ---
 title: "MIDI — Paquete de diagramación para presentación formal"
 subtitle: "Sistema CEM Jehová Rafa · Componente inteligente"
-version: "1.0"
-date: "2026-11-20"
+version: "1.3"
+date: "2026-12-03"
 ---
 
 # Paquete de diagramación — MIDI
@@ -19,7 +19,7 @@ Cada documento es autónomo: contiene el diagrama, su explicación, las tablas d
 | 2 | [`02-arquitectura-componente-inteligente.md`](./02-arquitectura-componente-inteligente.md) | Arquitectura del componente inteligente | Evidenciar las **capas, componentes, flujos y mecanismos de inteligencia** de MIDI. |
 | 3 | [`03-base-de-conocimiento-relacional.md`](./03-base-de-conocimiento-relacional.md) | Modelo relacional de la base de conocimiento | Presentar **las tablas que conforman la base de conocimiento**, sus relaciones, llaves y reglas de integridad. |
 
-Documentos operativos: [auditoría y mantenimiento](./08-auditoria-mantenimiento.md), [plan de mantenimiento](./09-plan-mantenimiento.md), [plan de defensa](./05-plan-defensa.md), [backups con aaPanel](./06-backups-aaPanel.md) y [justificación de backups](./07-justificacion-backups.md).
+Documentos operativos: [auditoría y mantenimiento](./08-auditoria-mantenimiento.md), [plan de mantenimiento](./09-plan-mantenimiento.md), [plan de defensa](./05-plan-defensa.md), [backups con aaPanel](./06-backups-aaPanel.md), [justificación de backups](./07-justificacion-backups.md), [operación en VPS, dominios aprendidos y SQLite](./10-operacion-vps-dominios-sqlite.md), [guía de estudio y defensa](./11-guion-defensa.md), [dataset card de la KB](./12-dataset-kb.md), [evaluación del componente](./evaluacion/resultados.md), [preguntas del jurado IA](./13-preguntas-jurado-ia.md) y [seguridad del prompt](../SEGURIDAD_PROMPT.md).
 
 ## 2. Orden sugerido de exposición
 
@@ -103,15 +103,16 @@ plantuml -tsvg diagrama.puml
 | Prompt del sistema | `guia.md`, `ai/comun.py` |
 | Herramientas de solo lectura | `tools/clinica.py` |
 | Integración PHP | `tools/php_client.py` |
-| Base de conocimiento curada | `knowledge/dominios.json` |
-| Conocimiento aprendido | `knowledge/aprendido.json` |
-| Persistencia local | `storage/db.py`, `storage/sesiones.py`, `storage/memoria.py`, `storage/auditoria.py` |
+| Base de conocimiento curada (runtime) | `storage/schema.sql`, `storage/conocimiento.py`; `knowledge/dominios.json` es semilla de migración |
+| Conocimiento aprendido | tablas `dominio_ejemplo` y `dominio_palabra_clave`; `knowledge/aprendido.json` es semilla de migración |
+| Aprendizaje automático de dominios | `ai/dominios.py`, `storage/dominios_aprendidos.py`, `storage/migrations/004_aprendizaje_dominios.sql` |
+| Persistencia local | `storage/db.py`, `storage/sesiones.py`, `storage/memoria.py`, `storage/conocimiento.py`, `storage/dominios_aprendidos.py`, `storage/auditoria.py` |
 | Rutas del frontend | `config/modulos.py` |
 | Contexto del sistema | `EGM.md`, `propuesta.md`, `metodologia.md` |
 
 ## 7. Nota de alcance
 
-Los diagramas describen el sistema **tal como está implementado en este repositorio** y distinguen explícitamente lo que es una **propuesta de normalización** (modelo relacional de la base de conocimiento curada) de lo que **ya existe físicamente** (archivos JSON y tablas SQLite). Esta distinción es importante para no atribuir al sistema actual tablas o funcionalidades que todavía no están desplegadas.
+Los diagramas describen el sistema **tal como está implementado en este repositorio**. La base de conocimiento curada ya está desplegada como tablas SQLite (`storage/schema.sql` + migraciones); `knowledge/dominios.json` y `knowledge/aprendido.json` son **semilla de migración y respaldo de arranque**, no la fuente de verdad del runtime. Las tablas sombra (`sesion_estado`, `memoria_dato`, `memoria_embedding`, `auditoria_respuesta`) se mantienen por triggers, pero el contrato operativo sigue siendo el JSON de compatibilidad.
 
 ## 8. Glosario breve
 

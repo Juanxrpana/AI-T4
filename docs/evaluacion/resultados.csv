@@ -1,0 +1,53 @@
+consulta,esperado,predicho,acierto
+me duele el pecho,dolor_toracico,dolor_toracico,True
+dolor en el pecho al respirar,dolor_toracico,dolor_toracico,True
+presión en el pecho,dolor_toracico,dolor_toracico,True
+opresión en el pecho,dolor_toracico,dolor_toracico,True
+dolor torácico,dolor_toracico,dolor_toracico,True
+siento el pecho apretado,dolor_toracico,dolor_toracico,True
+tengo fiebre,fiebre,fiebre,True
+calentura desde ayer,fiebre,fiebre,True
+temperatura alta,fiebre,fiebre,True
+escalofríos y fiebre,fiebre,fiebre,True
+fiebre de 38 grados,fiebre,fiebre,True
+estoy con calentura,fiebre,fiebre,True
+dolor de barriga,dolor_abdominal,dolor_abdominal,True
+me duele el abdomen,dolor_abdominal,dolor_abdominal,True
+dolor de estómago,dolor_abdominal,dolor_abdominal,True
+cólico abdominal,dolor_abdominal,dolor_abdominal,True
+dolor abdominal,dolor_abdominal,dolor_abdominal,True
+me duele la barriga,dolor_abdominal,dolor_abdominal,True
+me arde el estómago,dolor_abdominal,ninguno,False
+manchas rojas en la piel,lesion_piel,lesion_piel,True
+sarpullido en el brazo,lesion_piel,lesion_piel,True
+ronchas,lesion_piel,lesion_piel,True
+picazón en la piel,lesion_piel,lesion_piel,True
+enrojecimiento,lesion_piel,lesion_piel,True
+erupción cutánea,lesion_piel,lesion_piel,True
+la piel se me puso roja y pica,lesion_piel,lesion_piel,True
+me duele la garganta,dolor_garganta,dolor_garganta,True
+dolor de garganta,dolor_garganta,dolor_garganta,True
+ardor al tragar,dolor_garganta,dolor_garganta,True
+garganta irritada,dolor_garganta,dolor_garganta,True
+odinofagia,dolor_garganta,dolor_garganta,True
+me arde la garganta,dolor_garganta,dolor_garganta,True
+dolor de espalda baja,lumbalgia,lumbalgia,True
+lumbalgia,lumbalgia,lumbalgia,True
+me duele la cintura,lumbalgia,lumbalgia,True
+dolor lumbar,lumbalgia,lumbalgia,True
+espalda baja cargada,lumbalgia,lumbalgia,True
+dolor en la zona lumbar,lumbalgia,lumbalgia,True
+dolor de cabeza,migrana,migrana,True
+migraña,migrana,migrana,True
+cefalea,migrana,migrana,True
+jaqueca,migrana,migrana,True
+dolor de cabeza con luz,migrana,migrana,True
+migraña con náuseas,migrana,migrana,True
+la cabeza me taladra,migrana,ninguno,False
+no tengo dolor de pecho,ninguno,ninguno,True
+no me duele la cabeza,ninguno,ninguno,True
+me duele el pie,ninguno,ninguno,True
+tengo tos seca,ninguno,ninguno,True
+me duele la muñeca,ninguno,ninguno,True
+estoy cansado,ninguno,ninguno,True
+me palpita la cabeza,ninguno,ninguno,True

@@ -8,7 +8,16 @@
 
 ## Overview
 
-MIDI es el componente FastAPI que orienta al paciente hacia una especialidad del Centro de Especialidades Médicas Jehová Rafa. Hoy recomienda, pero no tiene un circuito formal para revisar la calidad de esa recomendación ni para convertir una corrección médica en conocimiento aprobado. La base de conocimiento clínica vive en archivos JSON, sin claves foráneas, y el aprendizaje se escribe automáticamente en cada consulta.
+> **Estado de implementación (2026-12-03).** Este documento conserva el diseño original y debe leerse como propuesta histórica. La implementación vigente difiere en estos puntos:
+>
+> - La KB curada vive en SQLite (`storage/schema.sql` + migraciones); los JSON de `knowledge/` son semilla de migración y respaldo de arranque.
+> - Las migraciones reales son `001_evidencia_y_outbox.sql`, `002_validaciones_propuestas.sql`, `003_normalizacion_operativa.sql` y `004_aprendizaje_dominios.sql`.
+> - El esquema real usa `dominio_pregunta` y `dominio_ejemplo` (no `pregunta`/`ejemplo_aprendido`), `consulta.creada_en`, `validacion_evento.evento`, `acceso_caso.actor_id` y `turno.texto`/`respuesta_json`.
+> - El aprendizaje automático de dominios (`ai/dominios.py`, `storage/dominios_aprendidos.py`, `dominio_aprendido`) es una capacidad posterior al diseño.
+>
+> La fuente de verdad es [`EGM.md`](./EGM.md), [`storage/EGM.md`](./storage/EGM.md), [`docs/03`](./docs/03-base-de-conocimiento-relacional.md) y `storage/schema.sql`.
+
+MIDI es el componente FastAPI que orienta al paciente hacia una especialidad del Centro de Especialidades Médicas Jehová Rafa. Al inicio del diseño recomendaba, pero no tenía un circuito formal para revisar la calidad de esa recomendación ni para convertir una corrección médica en conocimiento aprobado. La base de conocimiento clínica vivía en archivos JSON, sin claves foráneas, y el aprendizaje se escribía automáticamente en cada consulta.
 
 Este diseño añade tres piezas: una base de conocimiento relacional con `dominio` como raíz y **tablas separadas por tipo** (palabras, señales, preguntas, especialidades, pruebas, asociaciones, descartes y ejemplos); una validación posterior y opcional del especialista sobre la ficha y la respuesta final; y un índice determinista de confianza que marca los casos dudosos o multi-dominio para revisión. La validación no bloquea la recomendación: el paciente sigue siendo recomendado, no obligado a agendar. La cola de validación vive en el sistema PHP existente; FastAPI expone los endpoints y también aplica las validaciones de esquema, catálogo y confianza. El super usuario asume los casos que el especialista no valide.
 
@@ -20,11 +29,11 @@ La seguridad de entrada y salida (`ai/alcance.py`, `ai/guard.py`, `fuera_de_alca
 
 El sistema actual no puede demostrar qué pasó en una consulta concreta. `session_id` se reutiliza para varias consultas, `mensajes` no tiene `consulta_id` ni `turno_id`, `agregar_mensaje` no devuelve el identificador del mensaje y `auditoria` no se enlaza con el mensaje ni con la ficha. La ficha que recibe el LLM se construye en memoria y no se guarda. Por eso una corrección del doctor no se puede unir de forma fiable con la ficha, la respuesta, el mensaje y la auditoría exactos.
 
-El conocimiento clínico está en JSON. `dominios.json` y `aprendido.json` se leen y se fusionan en memoria; no hay claves foráneas, no hay versión de conocimiento y no hay un registro de quién cambió qué. El aprendizaje automático guarda la frase del usuario en cada detección de dominio y `POST /conocimiento` escribe ejemplos y palabras de inmediato. Ninguna de esas rutas pasa por aprobación.
+Al inicio del diseño, el conocimiento clínico estaba en JSON. `dominios.json` y `aprendido.json` se leían y se fusionaban en memoria; no había claves foráneas, versión de conocimiento ni registro de quién cambió qué. El aprendizaje automático guardaba la frase del usuario en cada detección de dominio y `POST /conocimiento` escribía ejemplos y palabras de inmediato. Ninguna de esas rutas pasaba por aprobación.
 
 La detección de dominio devuelve la primera coincidencia por subcadena o el mejor ejemplo por similitud, sin puntajes, sin top-k y sin margen entre candidatos. `hay_alarma` usa la misma lógica. Una frase como «no tengo fiebre» coincide con `fiebre`; «sin dolor de pecho» coincide con `pecho`; «no tengo dificultad para respirar» puede disparar una alarma. No existe un índice que distinga un caso claro de uno ambiguo.
 
-La base actual tiene 10 sesiones, 90 mensajes, 45 auditorías y 1 memoria. De las 45 auditorías, 30 no tienen dominio porque el flujo general no lo asigna. Hay 4 dominios, 19 preguntas, 39 palabras clave curadas que se reducen a 29 al normalizar, 31 señales crudas que se reducen a 25, y 4 ejemplos aprendidos sin fecha ni estado. Cualquier migración que ignore esos datos produce una base incompleta o una detección distinta.
+La base de referencia del diseño tenía 10 sesiones, 90 mensajes, 45 auditorías y 1 memoria. De las 45 auditorías, 30 no tenían dominio porque el flujo general no lo asignaba. Había 4 dominios, 19 preguntas, 39 palabras clave curadas que se reducían a 29 al normalizar, 31 señales crudas que se reducían a 25, y 4 ejemplos aprendidos sin fecha ni estado. Cualquier migración que ignore esos datos produce una base incompleta o una detección distinta.
 
 La validación médica tampoco tiene superficie. No hay cola, no hay rol verificado, no hay estados, no hay evidencia reproducible y no hay un responsable cuando el especialista no revisa. La API solo exige una clave compartida y confía en los headers de rol que envía PHP.
 
@@ -92,28 +101,28 @@ Tabla raíz:
 
 | Tabla | Columnas principales | Reglas |
 |---|---|---|
-| `dominio` | `id`, `clave`, `nombre`, `min_preguntas`, `max_preguntas`, `activo`, `orden`, `actualizado_en` | `clave` única e inmutable; borrado lógico `activo=0`; `CHECK` de mínimos. |
+| `dominio` | `id`, `clave`, `nombre`, `min_preguntas`, `max_preguntas`, `activo`, `origen`, `confianza`, `creado_en`, `actualizado_en` | `clave` única e inmutable; borrado lógico `activo=0`; `origen` seed/aprendido. |
 
 Una tabla por lista, todas con FK a `dominio` y `ON DELETE RESTRICT`:
 
 | Tabla | Columnas principales | Reglas |
 |---|---|---|
-| `dominio_palabra_clave` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `alias_de`, `origen`, `estado`, `orden`, `creado_en`, `actualizado_en` | Índice único parcial `(dominio_id, valor_normalizado) WHERE alias_de IS NULL`; `UNIQUE(alias_de, valor)` para alias; `alias_de` FK a la misma tabla. |
-| `dominio_senal_alarma` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `origen`, `estado`, `orden` | `UNIQUE(dominio_id, valor_normalizado)`. |
-| `dominio_pregunta` | `id`, `dominio_id`, `clave`, `texto`, `orden`, `estado`, `origen` | `UNIQUE(dominio_id, clave)`; solo `estado='aprobado'` se formula. |
-| `dominio_especialidad` | `id`, `dominio_id`, `nombre`, `catalogo_id` nullable, `orden` | `UNIQUE(dominio_id, nombre)`; `catalogo_id` se llena solo si el catálogo está disponible. |
-| `dominio_prueba` | `id`, `dominio_id`, `valor`, `orden` | `UNIQUE(dominio_id, valor)`. |
-| `dominio_asociacion` | `id`, `dominio_id`, `valor`, `orden` | `UNIQUE(dominio_id, valor)`. |
-| `dominio_descartar` | `id`, `dominio_id`, `valor`, `orden` | `UNIQUE(dominio_id, valor)`. |
-| `dominio_ejemplo` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `origen`, `estado`, `creado_en` | `UNIQUE(dominio_id, valor_normalizado)`. |
+| `dominio_palabra_clave` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `alias_de`, `origen`, `activo`, `estado`, `creado_en` | Índice único parcial `(dominio_id, valor_normalizado) WHERE alias_de IS NULL`; índice único para alias; `alias_de` FK a la misma tabla. |
+| `dominio_senal_alarma` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `origen`, `activo`, `estado`, `alias_de`, `creado_en` | Misma regla de alias que las palabras clave. |
+| `dominio_pregunta` | `id`, `dominio_id`, `clave`, `texto`, `orden`, `activo`, `estado`, `creado_en` | `UNIQUE(dominio_id, clave)`; solo `estado='aprobado'` se formula. |
+| `dominio_especialidad` | `id`, `dominio_id`, `nombre`, `nombre_normalizado`, `orden`, `activo`, `estado`, `creado_en` | `UNIQUE(dominio_id, nombre_normalizado)`; el catálogo se valida en memoria. |
+| `dominio_prueba` | `id`, `dominio_id`, `nombre`, `nombre_normalizado`, `orden`, `activo`, `estado`, `creado_en` | `UNIQUE(dominio_id, nombre_normalizado)`. |
+| `dominio_asociacion` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `orden`, `activo`, `estado`, `creado_en` | `UNIQUE(dominio_id, valor_normalizado)`. |
+| `dominio_descartar` | `id`, `dominio_id`, `valor`, `valor_normalizado`, `orden`, `activo`, `estado`, `creado_en` | `UNIQUE(dominio_id, valor_normalizado)`. |
+| `dominio_ejemplo` | `id`, `dominio_id`, `texto`, `texto_normalizado`, `origen`, `creado_por`, `activo`, `estado`, `creado_en` | `UNIQUE(dominio_id, texto_normalizado)`. |
 
 Reglas transversales:
 
-- `origen`: `curada`, `aprendida`, `correccion_medica`, `auto_legacy`.
+- `origen`: `seed`, `aprendido`, `propuesta`.
 - `estado`: `aprobado`, `pendiente`, `rechazado`; solo `aprobado` y `activo=1` participan en detección, alarma, preguntas y ficha.
-- `valor_normalizado` se calcula con `ai/cuestionario._normalizar`; `normalizer_version` se guarda en `kb_version`.
+- `valor_normalizado` se calcula con `ai/evidencia.normalizar`; `normalizer_version` se guarda en `kb_version`.
 - Las 31 señales crudas se siembran como 25 únicas + 6 alias; las 39 palabras como 29 canónicas + 10 alias. Un alias nunca es regla de detección.
-- El catálogo no se replica: se guarda `catalogo_id`/`nombre` usados en `evidencia_turno`. `catalogo_especialidad` es una caché mínima opcional, no una fuente de verdad.
+- El catálogo no se replica: se guarda `catalogo_id`/`nombre` usados en `evidencia_turno`. No existe una tabla `catalogo_especialidad`; el catálogo real se cachea en memoria (`tools/php_client.py`, TTL 600 s).
 
 Versionado:
 
@@ -126,26 +135,26 @@ Versionado:
 
 | Tabla | Columnas principales | Reglas |
 |---|---|---|
-| `consulta` | `id`, `session_id` nullable, `id_usuario`, `id_paciente`, `flujo`, `dominio_id`, `estado`, `iniciada_en`, `cerrada_en` | `flujo` en `cuestionario`, `general`, `emergencia`, `otro`; `session_id` FK `ON DELETE SET NULL`; una consulta abierta por sesión (índice parcial). |
-| `turno` | `id`, `consulta_id`, `seq`, `peticion_id`, `tipo_respuesta`, `origen_respuesta`, `degradado`, `creado_en` | FK a `consulta`; `UNIQUE(consulta_id, seq)`; `UNIQUE(peticion_id)` para idempotencia; `origen_respuesta` en `llm`, `regla`, `fallback`. |
-| `evidencia_turno` | `id`, `turno_id`, `mensaje_usuario_id`, `mensaje_asistente_id`, `resumen_ficha`, `ficha_hash`, `respuesta_final`, `respuesta_hash`, `kb_version_id`, `prompt_version`, `prompt_hash`, `modelo`, `catalogo_id`, `catalogo_nombre`, `scoring_version`, `detector_version`, `alarm_version`, `confianza_total`, `revision_requerida`, `motivo_revision`, `creado_en` | FK a `turno`; `UNIQUE(turno_id)`; se escribe en el turno final. |
-| `evidencia_componente` | `id`, `evidencia_turno_id`, `nombre`, `valor`, `peso` | Componentes del score sin JSON. |
-| `turno_dominio_candidato` | `id`, `turno_id`, `dominio_id`, `rank`, `score`, `termino`, `polaridad`, `fuente` | FK a `turno` y `dominio`; `UNIQUE(turno_id, rank)`. |
-| `validacion` | `id`, `consulta_id`, `evidencia_turno_id`, `estado`, `asignado_a`, `tomado_en`, `expira_en`, `version`, `dominio_original_id`, `dominio_corregido_id`, `especialidad_original_id`, `especialidad_corregida_id`, `motivo_codigo`, `comentario`, `decision`, `creado_en`, `actualizado_en` | Caso mutable con claim atómico; estados `pendiente`, `asignada`, `vista`, `validada`, `corregida`, `descartada`, `expirada`. |
-| `validacion_evento` | `id`, `validacion_id`, `estado`, `actor_id`, `detalle`, `creado_en` | Append-only; historial del caso. |
-| `propuesta_conocimiento` | `id`, `validacion_id`, `dominio_id`, `tipo`, `clave`, `valor`, `valor_normalizado`, `capa_error`, `estado`, `generado_por`, `modelo`, `creado_en`, `aprobado_por`, `aprobado_en`, `aplicado_en`, `elemento_id` | `capa_error` con `CHECK`; `dominio_id` nullable solo para propuesta de dominio nuevo (ver §6). |
-| `acceso_caso` | `id`, `validacion_id`, `usuario_id`, `rol`, `accion`, `creado_en` | Registra lectura y decisión; la lectura se hace con `POST /validaciones/{id}/visto`, no con un GET. |
+| `consulta` | `id`, `session_id` nullable, `id_usuario`, `id_paciente`, `flujo`, `dominio_id`, `estado`, `motivo_cierre`, `creada_en`, `cerrada_en` | `flujo` en `general`, `cuestionario`; `estado` en `abierta`, `cerrada`; `session_id` FK `ON DELETE SET NULL`; una consulta abierta por sesión (índice parcial). |
+| `turno` | `id`, `consulta_id`, `seq`, `peticion_id`, `rol`, `texto`, `tipo_respuesta`, `origen_respuesta`, `degradado`, `respuesta_json`, `creado_en` | FK a `consulta`; `UNIQUE(consulta_id, seq)`; `UNIQUE(peticion_id)` para idempotencia; `origen_respuesta` en `llm`, `cuestionario`, `guard`. |
+| `evidencia_turno` | `id`, `turno_id`, `consulta_id`, `resumen_ficha`, `ficha_hash`, `respuesta_final`, `respuesta_hash`, `kb_version_id`, `prompt_version`, `prompt_hash`, `modelo`, `catalogo_id`, `catalogo_nombre`, `scoring_version`, `detector_version`, `alarm_version`, `confianza_total`, `revision_requerida`, `motivo_revision`, `creada_en` | FK a `turno`; `UNIQUE(turno_id)`; se escribe en el turno final. |
+| `evidencia_componente` | `id`, `evidencia_id`, `nombre`, `valor`, `peso` | Componentes del score sin JSON; `UNIQUE(evidencia_id, nombre)`. |
+| `turno_dominio_candidato` | `id`, `turno_id`, `dominio_id`, `dominio_clave`, `rank`, `score` | FK a `turno` y `dominio`; `UNIQUE(turno_id, rank)`. |
+| `validacion` | `id`, `consulta_id`, `evidencia_turno_id`, `estado`, `asignado_a`, `tomado_en`, `expira_en`, `version`, `motivo_codigo`, `comentario`, `decision`, `creada_en`, `actualizada_en` | Caso mutable con claim atómico; estados `pendiente`, `asignada`, `vista`, `validada`, `corregida`, `descartada`, `expirada`. |
+| `validacion_evento` | `id`, `validacion_id`, `actor_id`, `evento`, `detalle`, `creado_en` | Append-only; historial del caso. |
+| `propuesta_conocimiento` | `id`, `consulta_id`, `evidencia_turno_id`, `validacion_id`, `dominio_clave`, `dominio_id`, `tipo`, `clave`, `valor`, `valor_normalizado`, `capa_error`, `estado`, `generado_por`, `aprobado_por`, `motivo_rechazo`, `creada_en`, `resuelta_en` | `capa_error` con `CHECK`; sin autoaprobación. |
+| `acceso_caso` | `id`, `validacion_id`, `actor_id`, `rol`, `accion`, `creado_en` | Registra lectura y decisión; `UNIQUE(validacion_id, actor_id, accion)`. |
 | `schema_migrations` | `version` PK, `checksum`, `aplicada_en` | Control de migraciones. |
 
 Tablas existentes:
 
 - `mensajes` recibe `consulta_id` y `turno_id` nullable (FK `ON DELETE SET NULL`). `agregar_mensaje` devuelve `lastrowid`.
-- `auditoria` recibe `consulta_id`, `turno_id`, `evidencia_turno_id`, `resultado` (`ok`, `fallback`, `error`) y `error_code`. La escritura va por outbox para no tumbar el turno.
+- `auditoria` recibe `consulta_id`, `turno_id`, `resultado` (`ok`, `degradado`, `error`), `error_code` e `idempotency_key`. La escritura va por outbox para no tumbar el turno; no existe `evidencia_turno_id` en la tabla.
 - `sesiones` y `memorias` no cambian en la fase 1.
 - `mensajes` y `auditoria` no llevan FK dura a las tablas nuevas; sus columnas son nullable para no romper `DELETE /sesiones` ni la retención.
 - `consulta.session_id` es FK nullable `ON DELETE SET NULL`: borrar la sesión no borra el caso.
 
-Índices mínimos: `evidencia_turno(revision_requerida, creado_en)`, `validacion(estado, creado_en)`, `turno(consulta_id)`, `mensajes(consulta_id, turno_id)`, `auditoria(consulta_id, turno_id)`, parcial `consulta(session_id) WHERE estado='abierta'`.
+Índices implementados: `validacion(estado, creada_en)`, `validacion(asignado_a, expira_en)`, `turno(consulta_id)`, `evidencia_turno(consulta_id)`, `mensajes(session_id)`, `auditoria_outbox(enviado_en) WHERE enviado_en IS NULL` y parcial `consulta(session_id) WHERE estado='abierta'`. No hay índices compuestos en `mensajes(consulta_id, turno_id)` ni en `auditoria(consulta_id, turno_id)`.
 
 ```mermaid
 erDiagram
@@ -180,7 +189,7 @@ erDiagram
 9. La cola PHP consulta `GET /validaciones` y muestra el resumen de la ficha y la respuesta final.
 10. El super usuario toma el caso y decide. La decisión se guarda como evento; si hay corrección, se crean propuestas pendientes.
 
-**Cierre de consulta:** la consulta se cierra con `orientacion`, `emergencia`, `derivar`, `catalogo`, `datos` y `navegacion`; `aclaracion` no la cierra. `consulta.estado` se deriva de `estado_json`/`tipo_respuesta` con una tabla de mapeo única: `abierta`, `cerrada`, `expirada`, `legacy`. El siguiente mensaje de la misma sesión abre una consulta nueva. Los tipos `datos`/`navegacion` se registran como `no_aplica` con motivo, no como evidencia clínica.
+**Cierre de consulta:** la consulta se cierra con `orientacion`, `emergencia`, `derivar`, `catalogo`, `datos` y `navegacion`; `aclaracion` no la cierra. `consulta.estado` solo admite `abierta` y `cerrada`; `motivo_cierre` guarda el tipo que la cerró. El siguiente mensaje de la misma sesión abre una consulta nueva. Los tipos `datos`/`navegacion` se cierran con su tipo como motivo y no generan evidencia clínica.
 
 ### 4. Detección, alarma y confianza
 
@@ -228,18 +237,18 @@ La confianza **no es compuerta** en la fase 1. Se guarda como señal; el umbral 
 | `GET /validaciones/{id}` | Detalle con resumen, respuesta final, candidatos y eventos; sin escritura. |
 | `POST /validaciones/{id}/tomar` | Reclama el caso; `409` con dueño y `expira_en` si ya está tomado. |
 | `POST /validaciones/{id}/visto` | Registra `acceso_caso`. |
-| `POST /validaciones/{id}/decision` | Aprueba, corrige o descarta; exige `motivo_codigo` al corregir/descartar; idempotencia por `Idempotency-Key` con tabla `idempotencia`. |
+| `POST /validaciones/{id}/decidir` | Aprueba, corrige o descarta; exige `motivo_codigo` al corregir/descartar; sin tabla `idempotencia` (la idempotencia del turno usa `peticion_id` y la auditoría usa `idempotency_key`). |
 | `GET /propuestas` | Propuestas pendientes o rechazadas. |
 | `POST /propuestas/{id}/aprobar` | Publica en la tabla por tipo y crea `kb_version`; exige aprobador distinto del proponente. |
 | `POST /propuestas/{id}/rechazar` | Cierra la propuesta sin tocar la KB. |
-| `GET /salud` | Esquema, KB, FKs, catálogo, auditoría y cola. |
+| `GET /salud` | Estado de SQLite (`foreign_key_check`), versión activa de la KB y pendientes de validación/propuestas. |
 
 **Autenticación:** se reutiliza la API key compartida + la sesión/rol verificado por PHP (o el JWT HS256 existente con `JWT_SECRET`). No se introduce `VALIDACION_HMAC_KEY` salvo que el threat model lo exija; si se usa un token, se firma con HS256 y claims `usuario_id`, `id_rol`, `especialidad_id`, `exp`, `nonce`, con TTL corto, rotación y anti-replay. FastAPI valida esquema, catálogo y confianza; la decisión humana y la cola viven en PHP.
 
 ### 6. Aprendizaje gobernado
 
 - `main.py` deja de llamar a `aprender_ejemplo` en cada detección.
-- `POST /conocimiento` deja de escribir directo; crea una `propuesta_conocimiento` pendiente y devuelve `{ok, dominio, pendiente}` (compatibilidad de respuesta).
+- `POST /conocimiento` deja de escribir directo; crea una `propuesta_conocimiento` pendiente y devuelve `{ok, dominio, pendiente, propuestas}` (compatibilidad de respuesta).
 - Una corrección con `motivo_codigo` de dominio o pregunta puede generar propuestas. El LLM se invoca solo cuando el revisor pide generar propuestas, con límite de 3 palabras y 2 preguntas; el resultado se guarda como pendiente.
 - El LLM no publica. La aprobación es una transacción: verifica estado pendiente, dominio activo, duplicado normalizado en la tabla por tipo; inserta o actualiza; marca la propuesta como aplicada; crea `kb_version`; registra `acceso_caso` y `validacion_evento`.
 - **Cuatro ojos:** `aprobado_por` debe ser distinto de `generado_por`; si se permite la autoaprobación, se declara como riesgo aceptado.
@@ -325,6 +334,8 @@ Rollback: restaurar la copia de `midi.db`, revertir el código y conservar el se
 
 ## Detailed Implementation Plan
 
+> **Nota de implementación:** los nombres de archivo y migración de este plan son históricos. Los archivos reales son `storage/migrations/001_evidencia_y_outbox.sql`, `002_validaciones_propuestas.sql`, `003_normalizacion_operativa.sql` y `004_aprendizaje_dominios.sql`. La tabla `idempotencia` del plan no se implementó; la idempotencia vive en `turno.peticion_id` y `auditoria.idempotency_key`.
+
 ### Alcance y límites
 
 * **Repo A (FastAPI):** `C:\Users\Edouard\Documents\universidad\proyecto\AI-T4`.
@@ -386,7 +397,7 @@ Rollback: restaurar la copia de `midi.db`, revertir el código y conservar el se
   * `evidencia_turno` con las columnas de §2.2; `UNIQUE(turno_id)`.
   * `validacion` con `estado` `CHECK` en `('pendiente','asignada','vista','validada','corregida','descartada','expirada')`, `asignado_a`, `tomado_en`, `expira_en`, `version`.
   * `idempotencia(clave TEXT, actor_id TEXT, endpoint TEXT, respuesta_hash TEXT, creado_en TEXT, UNIQUE(actor_id, endpoint, clave))`.
-  * Añadir a `mensajes`: `consulta_id`, `turno_id` nullable; a `auditoria`: `consulta_id`, `turno_id`, `evidencia_turno_id`, `resultado`, `error_code`.
+  * Añadir a `mensajes`: `consulta_id`, `turno_id` nullable; a `auditoria`: `consulta_id`, `turno_id`, `resultado`, `error_code`, `idempotency_key` (sin `evidencia_turno_id`).
 
 #### 7. `storage/db.py` (Modify)
 * **Type / Scope:** Python module.
@@ -411,7 +422,7 @@ Rollback: restaurar la copia de `midi.db`, revertir el código y conservar el se
 #### 10. `storage/sesiones.py` (Modify)
 * **Type / Scope:** Python module.
 * **Proposed Changes:**
-  * `async def obtener_o_crear_consulta(session_id, id_usuario, peticion_id) -> dict`: recupera la consulta abierta; si no hay, crea `consulta` y `turno(seq=1)`; si `peticion_id` existe, devuelve el turno existente (idempotencia).
+  * `async def obtener_o_crear_consulta(session_id, id_usuario) -> dict`: recupera la consulta abierta; si no hay, la crea. La creación del turno y la idempotencia por `peticion_id` viven en `crear_turno()`.
   * `async def crear_turno(consulta_id, peticion_id) -> dict`: `seq = COALESCE(MAX(seq),0)+1` dentro de la transacción.
   * `async def cerrar_consulta(consulta_id, estado) -> None`.
   * `agregar_mensaje` devuelve `lastrowid` y recibe `consulta_id`/`turno_id` opcionales.
@@ -494,7 +505,7 @@ Rollback: restaurar la copia de `midi.db`, revertir el código y conservar el se
 
 #### 24. `main.py` (Modify)
 * **Type / Scope:** FastAPI app.
-* **Proposed Changes:** añadir endpoints de §5.2; `POST /validaciones/{id}/visto` para acceso; `GET /validaciones/{id}` sin escritura; `POST /conocimiento` devuelve `{ok, dominio, pendiente}` y crea propuesta; `GET /salud`.
+* **Proposed Changes:** añadir endpoints de §5.2; `POST /validaciones/{id}/visto` para acceso; `GET /validaciones/{id}` sin escritura; `POST /conocimiento` devuelve `{ok, dominio, pendiente, propuestas}` y crea propuesta; `GET /salud`.
 
 #### 25. `src/controllers/ControllerValidaciones.php` (Create)
 * **Type / Scope:** PHP controller.

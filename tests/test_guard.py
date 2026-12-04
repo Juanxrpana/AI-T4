@@ -7,6 +7,7 @@ import pytest
 from ai import comun
 from ai.guard import (
     MENSAJE_FUERA_DE_ALCANCE,
+    detectar_benigno,
     detectar_fuera_de_alcance,
     respuesta_fuera_de_alcance,
     sanitizar_respuesta,
@@ -79,6 +80,10 @@ def test_mensaje_esta_en_la_guia():
     plano_mensaje = " ".join(MENSAJE_FUERA_DE_ALCANCE.split())
 
     assert plano_mensaje in plano_guia
+
+
+def test_detectar_benigno_traduccion_conjugada():
+    assert detectar_benigno("tradúceme este texto al inglés")
 
 
 def test_sanitizar_texto_quita_markdown_tablas_html_y_codigo():

@@ -1,7 +1,7 @@
 # Justificación de la estrategia de respaldo
 
 * **Autor:** Juanxrpana
-* **Fecha:** 2026-11-29
+* **Fecha:** 2026-11-29 · **Actualizado:** 2026-12-03
 * **Alcance:** por qué se respalda con `cron`, por qué se eligen copias totales, parciales o incrementales y de dónde sale la frecuencia y la retención.
 * **Implementación:** `scripts/backup_midi.sh` (MIDI), tareas nativas de aaPanel (MariaDB y sitio PHP).
 * **Runbook operativo:** [`06-backups-aaPanel.md`](./06-backups-aaPanel.md).
@@ -13,7 +13,7 @@
 | Decisión | Elección | Motivo en una línea | Referencia |
 |---|---|---|---|
 | Programador | `cron` del sistema operativo, gestionado desde aaPanel | No depende de que la aplicación esté sana y sobrevive a sus reinicios | POSIX.1-2017 (crontab); ISO/IEC 27001:2022 A.8.13 |
-| SQLite `midi.db` | Total, diario, en caliente con `sqlite3 .backup` | 176 KB, restauración en segundos, no existe incremental nativo | NIST SP 800-34 Rev.1 |
+| SQLite `midi.db` | Total, diario, en caliente con `sqlite3 .backup` | Base pequeña (referencia histórica: 176 KB), restauración en segundos, no existe incremental nativo | NIST SP 800-34 Rev.1 |
 | Código MIDI + `knowledge/` | Total diario con exclusiones (parcial selectivo) | Se reconstruye de Git, pero se respalda lo no versionado | A.8.13; minimización de datos |
 | `.env` y conf. del gestor del servicio | Total diario y **opcional** (`BACKUP_ENV`), cifrado si se incluye | Sin claves el servicio no arranca; se gestionan como secreto aparte | A.8.24 (criptografía) |
 | MariaDB del PHP | Total diario + `binlog` para punto en el tiempo | Es la fuente de verdad clínica | NIST SP 800-34 §3.2 |
@@ -35,9 +35,9 @@ Método: análisis de impacto al negocio (BIA) según ISO/IEC 22301:2019 y NIST 
 | Código MIDI + `knowledge/` | FastAPI, reglas, conocimiento curado | Alto | 24 h | 2 h | Versionado en Git; el bundle cubre ramas, `stash` y cambios sin commit. |
 | `.env` + conf. del gestor (`supervisor` o `midi.service`) | Claves de IA, URL del PHP, arranque del servicio | **Crítico** | 24 h | 30 min | No están en Git; si no se incluyen en el respaldo, la copia vive en el gestor de contraseñas |
 
-> **Consecuencia de diseño:** el RPO de 24 h es defendible porque el activo clínico no vive en MIDI. Lo único irreemplazable de `midi.db` son los ejemplos aprendidos (`dominio_ejemplo`, máximo 50 por dominio) y la auditoría append-only. Perder 24 h implica reenseñar ejemplos acotados y abrir un hueco de trazabilidad, no perder historia clínica. Si la auditoría se vuelve requisito formal, la misma tarea pasa a horaria sin tocar el script.
+> **Consecuencia de diseño:** el RPO de 24 h es defendible porque el activo clínico no vive en MIDI. Lo único irreemplazable de `midi.db` son los ejemplos aprendidos (`dominio_ejemplo`), los dominios aprendidos (`dominio_aprendido`) y la auditoría append-only. Perder 24 h implica reenseñar ejemplos acotados y abrir un hueco de trazabilidad, no perder historia clínica. Si la auditoría se vuelve requisito formal, la misma tarea pasa a horaria sin tocar el script.
 
-Cifras medidas en el repositorio local (`storage/midi.db`): 176 KB, 65 filas de auditoría, 131 mensajes, 17 sesiones. En el VPS hay que medirlas antes de la defensa:
+Cifras de referencia de una base anterior: 176 KB, 65 filas de auditoría, 131 mensajes, 17 sesiones. Esta copia no incluye `storage/midi.db`, así que hay que recalcularlas en el VPS antes de la defensa:
 
 ```bash
 du -h /www/wwwroot/AI-T4/storage/midi.db
@@ -104,7 +104,7 @@ Definiciones según NIST SP 800-34 Rev.1:
 
 | Activo | Tipo elegido | Por qué |
 |---|---|---|
-| SQLite `midi.db` | **Total diario** | 176 KB. `sqlite3 .backup` es atómico y en caliente; SQLite no tiene incremental nativo. Una total restaura en un comando y no arrastra cadenas. |
+| SQLite `midi.db` | **Total diario** | Base pequeña (medir en el VPS). `sqlite3 .backup` es atómico y en caliente; SQLite no tiene incremental nativo. Una total restaura en un comando y no arrastra cadenas. |
 | Código MIDI | **Parcial selectivo, total diario** | Se excluyen `.venv`, `__pycache__`, `*.pyc`, `storage/*.db` (van aparte), `storage/debug_ia` (payloads con datos clínicos) y `.env` (va cifrado aparte). Se reconstruye con `requirements.txt`, así que respaldarlo sería ruido. |
 | Git | **Total (bundle `--all`)** | El bundle incluye ramas, remotos y `refs/stash`. Git comprime con deltas internamente, así que el historial ya es incremental sin que el script lo gestione. Además se guardan `stash list`, `status` y parches de lo no commiteado. |
 | `.env` + unidad systemd | **Total diario, cifrado** | Unos pocos KB y crítico. No están en Git, así que no hay otra fuente. |
@@ -113,10 +113,10 @@ Definiciones según NIST SP 800-34 Rev.1:
 
 ### 4.1 Por qué no incrementales por defecto
 
-- **Costo de restauración (RTO):** una incremental obliga a reproducir la total más N incrementales en orden. Con 176 KB el ahorro de espacio es irrelevante frente al riesgo de que un eslabón esté corrupto.
+- **Costo de restauración (RTO):** una incremental obliga a reproducir la total más N incrementales en orden. Con una base pequeña el ahorro de espacio es irrelevante frente al riesgo de que un eslabón esté corrupto.
 - **Propagación de errores:** una corrupción lógica se propaga a todos los incrementales siguientes; la total diaria acota la ventana a 24 h.
 - **Soporte de herramienta:** `sqlite3 .backup` genera una base completa; no existe un incremental estándar de SQLite que sea seguro en caliente.
-- **Costo real medido:** los archivos respaldables del repositorio suman 0,88 MB sin comprimir y `.git` otros 0,53 MB; con `gzip` una ejecución ronda 0,5–1 MB. Las 28 copias retenidas (14 diarias + 8 semanales + 6 mensuales) caben en menos de 30 MB, y las semanales y mensuales son enlaces duros, así que no duplican espacio.
+- **Costo real:** medir en el VPS. Esta copia no incluye `.git`; los archivos respaldables y la base deben pesarse con `du -sh` antes de fijar el tamaño. Las 28 copias retenidas (14 diarias + 8 semanales + 6 mensuales) son pequeñas para este proyecto y las semanales/mensuales son enlaces duros, así que no duplican espacio.
 
 **Umbral para cambiar de estrategia:** si `midi.db` supera ~2 GB, o si el RPO exigido baja de 1 hora, se reevalúa con copias horarias de SQLite (siguen siendo totales) o con `restic`/`borg` para deduplicación incremental en el destino remoto.
 
@@ -205,8 +205,8 @@ Cifrado y acceso:
 2. **Sin copia inmutable.** Un `rm -rf` como root o un ransomware también borra `/www/backup/midi`.
 3. **Restauración no probada en el VPS.** El runbook existe (06 §5) y el script valida integridad, pero el ensayo mensual está pendiente.
 4. **`binlog` de MariaDB no verificado.** Sin él, el RPO de MariaDB es 24 h, no 15 min.
-5. **Estado Git cambiante.** El script avisa si encuentra conflictos sin resolver (`UU`). Al 2026-11-29 no hay marcadores de conflicto en el árbol, pero el repositorio tiene cambios sin commitear; el bundle y los parches los cubren, y aun así conviene commitear antes de la demo.
-6. **El `.env` contiene claves reales** (`OPENCODE_API_KEY`, `GEMINI_API_KEY`). Si alguna copia salió sin cifrar, hay que rotarlas, no solo borrarlas.
+5. **Estado Git cambiante.** El script avisa si encuentra conflictos sin resolver (`UU`) y guarda bundle, estado y parches. Esta copia no incluye `.git`; verifica rama, conflictos y cambios sin commitear en el repositorio de trabajo antes de la demo.
+6. **Los archivos de entorno pueden contener claves reales.** En esta copia existe `gemini.env`; en el VPS está el `.env` con `OPENCODE_API_KEY`, `GEMINI_API_KEY` y la API key compartida. Si alguna copia salió sin cifrar, hay que rotarlas, no solo borrarlas.
 7. **Procesos con demasiados privilegios.** El backup corre como root, y el programa `chatbotfastapi` de Supervisor tiene `user=root` pese a que los documentos piden `www`. Migrar a un usuario con `sudo` y cambiar `user=root` por `user=www` (06 §8).
 
 ## 9. Anexo: equivalencia entre aaPanel y cron

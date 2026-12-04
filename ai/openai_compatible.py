@@ -143,9 +143,15 @@ def _es_json(texto: str) -> bool:
     if not texto or not texto.strip():
         return False
     try:
-        return isinstance(json.loads(comun.limpiar_json(texto)), dict)
+        datos = json.loads(comun.limpiar_json(texto))
     except (TypeError, ValueError):
         return False
+    # Un objeto vacío no cumple el contrato: faltan `tipo_respuesta` y `mensaje`.
+    return isinstance(datos, dict) and bool(datos)
+
+
+class RespuestaInvalida(RuntimeError):
+    """El modelo no devolvió un objeto válido tras los reintentos."""
 
 
 class ProveedorOpenAICompatible(ProveedorIA):
@@ -430,7 +436,12 @@ class ProveedorOpenAICompatible(ProveedorIA):
             self._diagnosticar(respuesta, modelo, "sin_json")
             conversacion.append({
                 "role": "user",
-                "content": "Devuelve ahora únicamente el objeto JSON solicitado, sin texto adicional.",
+                "content": (
+                    "Devuelve ahora únicamente el objeto JSON solicitado, sin texto "
+                    "adicional. Debe incluir obligatoriamente `tipo_respuesta` "
+                    "(aclaracion, orientacion, catalogo, derivar, datos, navegacion, "
+                    "registro_paciente, emergencia o fuera_de_alcance) y `mensaje`."
+                ),
             })
             respuesta = await self._crear(
                 modelo, conversacion, usar_tools=False, usar_json=True
@@ -440,21 +451,12 @@ class ProveedorOpenAICompatible(ProveedorIA):
         texto = comun.limpiar_json(texto)
         if not texto:
             self._diagnosticar(respuesta, modelo, "vacio_final")
-            r = RespuestaOrientacion(
-                tipo_respuesta="derivar",
-                mensaje="No pude generar una orientación clara. Consulte el caso con un médico.",
-                observacion="",
-            )
-        else:
-            try:
-                r = RespuestaOrientacion.model_validate_json(texto)
-            except Exception:
-                self._diagnosticar(respuesta, modelo, "json_invalido")
-                r = RespuestaOrientacion(
-                    tipo_respuesta="derivar",
-                    mensaje="No pude generar una orientación clara. Consulte el caso con un médico.",
-                    observacion="",
-                )
+            raise RespuestaInvalida("El modelo devolvió una respuesta vacía")
+        try:
+            r = RespuestaOrientacion.model_validate_json(texto)
+        except Exception as exc:
+            self._diagnosticar(respuesta, modelo, "json_invalido")
+            raise RespuestaInvalida(f"El modelo devolvió un JSON inválido: {exc}") from exc
 
         r = comun.validar_respuesta(r)
         return {

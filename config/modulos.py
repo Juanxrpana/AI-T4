@@ -3,10 +3,9 @@
 Cuando cambian rutas en el sistema PHP, se editan aquí y listo.
 """
 
-from urllib.parse import quote
-
-# Prefijo del sistema PHP (mismo que usa el resto del frontend).
-BASE = "/"
+# Prefijo del sistema PHP. Vacío si la app está en la raíz del dominio;
+# si está en un subdirectorio, usar "/subdirectorio" (sin barra final).
+BASE = ""
 
 RUTAS_FRONTEND = {
     "citas_nueva":       f"{BASE}/Citas/citasHoy",
@@ -40,6 +39,6 @@ ETIQUETAS_MODULOS = {
 }
 
 
-def ruta_cita_con_especialidad(nombre_especialidad: str) -> str:
-    """Ruta al modal de cita con la especialidad preseleccionada."""
-    return f"{RUTAS_FRONTEND['citas_nueva']}?especialidad={quote(nombre_especialidad)}"
+def ruta_citas() -> str:
+    """Ruta directa al módulo de citas, sin parámetros en la URL."""
+    return RUTAS_FRONTEND["citas"]

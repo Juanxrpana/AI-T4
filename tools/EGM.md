@@ -4,7 +4,7 @@
 
 `tools` contiene el puente HTTP entre FastAPI y el sistema PHP CEMJR, y las herramientas que el modelo puede invocar. El cliente usa `httpx` con GET, la API key compartida y, cuando existe, el `id_usuario` de la consulta actual. No escribe en MySQL ni en PHP.
 
-El catálogo de especialidades se cachea 10 minutos. Las herramientas exponen doctores, datos del usuario logueado, búsqueda de pacientes y datos clínicos; todas son de solo lectura.
+El catálogo de especialidades se cachea 10 minutos. Las herramientas exponen doctores, datos del usuario logueado, búsqueda de pacientes y datos clínicos; todas son de solo lectura. El contrato del lado PHP está en [`context/php/EGM.md`](../context/php/EGM.md).
 
 ## Interface
 

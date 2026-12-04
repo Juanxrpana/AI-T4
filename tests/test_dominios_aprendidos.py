@@ -80,6 +80,42 @@ def test_rechaza_motivo_no_clinico():
     assert aprendizaje.construir_candidato(estado, _respuesta(), {}) is None
 
 
+def test_aprende_de_un_solo_mensaje_con_preguntas_del_modelo():
+    respuesta = _respuesta()
+    respuesta["dominio_aprendido"] = {
+        "nombre": "Dolor lumbar",
+        "especialidad": "TRAUMATOLOGIA",
+        "palabras_clave": ["dolor de espalda", "dolor lumbar", "espalda baja"],
+        "preguntas": [
+            "¿Desde cuándo le duele la espalda baja?",
+            "¿El dolor baja a las piernas?",
+            "¿Empeora al agacharse o cargar peso?",
+        ],
+        "senal_alarma": ["pérdida de fuerza en las piernas"],
+    }
+    estado = {
+        "motivo_general": (
+            "Tengo dolor en la espalda baja desde hace una semana, empezó "
+            "después de cargar peso y empeora al agacharme."
+        )
+    }
+
+    candidato = aprendizaje.construir_candidato(estado, respuesta, {})
+
+    assert candidato is not None
+    assert candidato["clave"] == "dolor_lumbar"
+    assert len(candidato["preguntas"]) == 3
+    assert candidato["min_preguntas"] == 3
+
+
+def test_rechaza_sin_preguntas_ni_entrevista():
+    respuesta = _respuesta()
+    respuesta["dominio_aprendido"].pop("preguntas", None)
+    estado = {"motivo_general": "me duele la espalda baja desde ayer"}
+
+    assert aprendizaje.construir_candidato(estado, respuesta, {}) is None
+
+
 def test_rechaza_duplicado_por_cobertura():
     dominios = {
         "dolor_toracico": {
@@ -104,6 +140,55 @@ def test_rechaza_duplicado_por_cobertura():
 def test_rechaza_si_el_aprendizaje_esta_desactivado():
     config = {"activo": "0"}
     assert aprendizaje.construir_candidato(_estado(), _respuesta(), {}, config) is None
+
+
+def test_acepta_catalogo_como_cierre_clinico():
+    respuesta = _respuesta(tipo_respuesta="catalogo")
+    candidato = aprendizaje.construir_candidato(_estado(), respuesta, {})
+    assert candidato is not None
+
+
+def test_diagnostico_explica_el_rechazo():
+    diag: list[str] = []
+    estado = _estado(qa_general=[])
+    assert (
+        aprendizaje.construir_candidato(
+            estado, _respuesta(), {}, diagnostico=diag
+        )
+        is None
+    )
+    assert diag and "preguntas" in diag[0]
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "finalizaron las preguntas",
+        "ya terminé",
+        "termina la consulta",
+        "cierra",
+        "finaliza ya",
+    ],
+)
+def test_pide_cierre(texto):
+    from main import _pide_cierre
+
+    assert _pide_cierre(texto)
+
+
+@pytest.mark.parametrize(
+    "texto",
+    [
+        "me duele la garganta",
+        "no tengo más preguntas",
+        "el dolor termina en el brazo",
+        "nada más",
+    ],
+)
+def test_no_pide_cierre(texto):
+    from main import _pide_cierre
+
+    assert not _pide_cierre(texto)
 
 
 def test_acepta_diagnostico_de_una_palabra():

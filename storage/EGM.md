@@ -23,9 +23,12 @@ Tablas de KB e identidad: `dominio`, `dominio_palabra_clave`, `dominio_senal_ala
 
 ### `storage/migrations/`
 
+Contrato: [EGM.md](./migrations/EGM.md).
+
 - `001_evidencia_y_outbox.sql`: `evidencia_turno`, `evidencia_componente`, `turno_dominio_candidato`, `validacion`, `validacion_evento`, `auditoria_outbox` e índice único de auditoría.
 - `002_validaciones_propuestas.sql`: `acceso_caso` y `propuesta_conocimiento`.
 - `003_normalizacion_operativa.sql`: `sesion_estado`, `memoria_dato`, `memoria_embedding`, `auditoria_respuesta`, backfill y triggers.
+- `004_aprendizaje_dominios.sql`: columnas `dominio.origen` y `dominio.confianza`; tablas `dominio_aprendido` y `config_aprendizaje`.
 
 ### `storage/conocimiento.py`
 
@@ -78,6 +81,14 @@ Tablas de KB e identidad: `dominio`, `dominio_palabra_clave`, `dominio_senal_ala
 
 - `leer_estado`, `leer_datos_memoria`, `leer_embedding`, `leer_respuesta`: lectores de las tablas sombra.
 
+### `storage/dominios_aprendidos.py`
+
+- `config()`: lee `config_aprendizaje` (`activo`, `min_preguntas`, `similitud_duplicado`, `max_por_conversacion`) con valores por defecto.
+- `registrar(candidato, ...)`: inserta el dominio y sus tablas hijas con `origen = 'aprendido'`, y registra la procedencia en `dominio_aprendido`; devuelve el `dominio_id`.
+- `publicar(candidato)`: publica una `kb_version` e invalida la caché.
+- `listar(limite)`: lista dominios aprendidos con su estado.
+- `revertir(clave, actor_id)`: desactiva el dominio aprendido (`dominio.activo = 0`), marca `dominio_aprendido` como `revertido` y republica la KB.
+
 ## Invariants
 
 - **SQLite local.** No hay conexión a MariaDB ni escritura en la base clínica.
@@ -88,6 +99,7 @@ Tablas de KB e identidad: `dominio`, `dominio_palabra_clave`, `dominio_senal_ala
 - **Auditoría outbox.** `auditoria.idempotency_key` es único; el relay es reintentable y no duplica filas.
 - **Validación.** El lease es de 48 h; solo se retoma si está `pendiente` o `asignada` vencida; las decisiones usan versión optimista.
 - **Propuestas.** No hay autoaprobación; aprobar publica una `kb_version`.
+- **Aprendizaje gobernado.** Un dominio aprendido se crea solo al cerrar el flujo general, con los filtros de `ai/dominios.py` y la configuración de `config_aprendizaje`; se registra en `dominio_aprendido` y se puede revertir sin borrar conocimiento.
 - **KB sembrada.** `init_db` falla si no hay dominios con preguntas aprobadas.
 - **JSON de compatibilidad.** Las columnas JSON siguen siendo el contrato; las tablas normalizadas se mantienen por triggers.
 - **Fechas UTC.** Se generan con `datetime.now(timezone.utc).isoformat()`.
@@ -97,11 +109,12 @@ Tablas de KB e identidad: `dominio`, `dominio_palabra_clave`, `dominio_senal_ala
 - Creación del directorio y archivo SQLite.
 - Ejecución de migraciones y triggers.
 - Escritura/lectura de KB, sesiones, consultas, turnos, evidencia, validación, propuestas, memoria, auditoría y outbox.
+- Escritura de dominios aprendidos y de la configuración de aprendizaje (`dominio_aprendido`, `config_aprendizaje`).
 - WAL y archivos `-wal`/`-shm` de SQLite.
 - Sin llamadas HTTP, sin MySQL y sin archivos clínicos fuera de SQLite.
 
 ## Verification
 
 - Run: `python -m pytest -q`
-- Pruebas específicas: `tests/test_migracion_kb.py`, `tests/test_identidad.py`, `tests/test_evidencia_turno.py`, `tests/test_transaccion.py`, `tests/test_validaciones.py`, `tests/test_propuestas.py`, `tests/test_normalizacion_operativa.py`.
+- Pruebas específicas: `tests/test_migracion_kb.py`, `tests/test_identidad.py`, `tests/test_evidencia_turno.py`, `tests/test_transaccion.py`, `tests/test_validaciones.py`, `tests/test_propuestas.py`, `tests/test_normalizacion_operativa.py`, `tests/test_dominios_aprendidos.py`.
 - Migración: probar sobre una copia de `storage/midi.db`; `PRAGMA foreign_key_check` debe devolver `[]`.

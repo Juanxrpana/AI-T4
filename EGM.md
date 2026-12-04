@@ -9,8 +9,8 @@ El servicio usa un proveedor de IA con cadena de respaldo (Gemini, OpenCode, Gro
 Flujo actual:
 
 1. El navegador envía la consulta a `Chat/preguntar` en PHP.
-2. PHP agrega `X-API-Key`, `X-Usuario-Id`, `X-Usuario-Rol`, `X-Usuario-Nombre` y `peticion_id`, y llama a `POST /orientar`.
-3. FastAPI abre o reutiliza una `consulta`, crea un `turno` idempotente, detecta dominio con la KB SQLite, hace preguntas, busca al paciente si hay cédula, carga controles/patologías y consulta el catálogo.
+2. PHP agrega `X-API-Key`, `X-Usuario-Id`, `X-Usuario-Rol` y `X-Usuario-Nombre`, y llama a `POST /orientar` con `peticion_id` (UUID v4) para idempotencia. Si falta, FastAPI genera uno con una advertencia en el log.
+3. FastAPI abre o reutiliza una `consulta`, crea un `turno` idempotente, detecta dominio con la KB SQLite, hace preguntas, busca al paciente si hay cédula, carga controles/patologías y consulta el catálogo. Al cerrar el flujo general, evalúa si la conversación permite crear un dominio aprendido.
 4. En el turno final, una unidad de trabajo escribe estado, mensaje, evidencia, validación (si aplica), cierre de consulta y outbox de auditoría.
 5. El relay mueve el outbox a `auditoria`; la respuesta incluye `consulta_id`, `turno_id`, `mensaje_id` y `peticion_id`.
 6. Un superusuario (`id_rol = 10`) revisa la cola de validación y las propuestas desde el módulo PHP `Validaciones`.
@@ -27,7 +27,8 @@ Flujo actual:
 - `POST /validaciones/{id}/tomar`, `/decidir`, `/visto`: lease y decisión de un caso.
 - `GET /propuestas`, `POST /propuestas`, `POST /propuestas/{id}/aprobar`, `/rechazar`: conocimiento propuesto.
 - `GET /salud`: estado de SQLite, `foreign_key_check`, versión activa y pendientes.
-- `GET /conocimiento` y `POST /conocimiento`: conocimiento aprendido y propuestas.
+- `GET /conocimiento` y `POST /conocimiento`: conocimiento aprendido y propuestas revisables.
+- `GET /dominios/aprendidos` y `POST /dominios/{clave}/revertir`: dominios creados automáticamente y su reversión (solo `superadmin`).
 - `GET /memoria/similares` y `DELETE /memoria`: memoria vectorizada.
 
 ### Funciones internas relevantes
@@ -36,7 +37,9 @@ Flujo actual:
 - `_extraer_cedula(texto)`: regex `\b([1-9][0-9]{6,7}(?:-R[0-9]{1,2})?)\b`.
 - `_resolver_paciente(estado, texto, usuario)`: busca por cédula o nombre, elige la coincidencia exacta o el único resultado, y carga el contexto.
 - `_cargar_contexto(estado, usuario)`: usa memoria por usuario/paciente; si no existe, consulta controles y patologías y guarda memoria.
-- `_flujo_cuestionario`, `_flujo_general`, `_finalizar`, `_procesar`: máquina de estados del cuestionario y cierre.
+- `_flujo_cuestionario`, `_flujo_general`, `_cierre_general`, `_finalizar`, `_procesar`: máquina de estados del cuestionario, cierre general y cierre clínico.
+- `_respuesta_pregunta`, `_pregunta_pendiente`, `_respuesta_emergencia`, `_accion`: respuestas deterministas del cuestionario, emergencia y botón de cita.
+- `cuestionario.es_cambio_de_tema(estado, consulta)` y `cuestionario.reiniciar_estado(estado, consulta)`: reinician el cuestionario sin mezclar síntomas cuando el administrador cambia de tema.
 - `_usuario_validacion(request)`: exige `X-Usuario-Id` y rol `10`/`superadmin` para la cola.
 - `_respuesta_alcance(estado, categoria)`: respuesta `aclaracion` para temas benignos fuera de la consulta médica y para saludos; marca `origen_respuesta="alcance"`.
 - `_sanear_salida(respuesta)`: limpia razonamiento, código y observaciones del modelo antes del guard de salida.
@@ -50,10 +53,12 @@ Flujo actual:
 - [Configuración](./config/EGM.md): `.env`, proveedores, SQLite, rutas del frontend.
 - [Persistencia local](./storage/EGM.md): esquema SQLite, migraciones, KB, identidad, evidencia, validación, propuestas y auditoría.
 - [Cliente PHP y herramientas](./tools/EGM.md): llamadas GET a `/Api/...`, catálogo cacheado y herramientas de solo lectura.
-- [Despliegue](./deploy/EGM.md): instalador `systemd`, entorno virtual y unidad `midi.service`.
+- [Contexto PHP de CEMJR](./context/php/EGM.md): controladores y API que MIDI consume; contrato de headers y endpoints.
+- [Despliegue](./deploy/EGM.md): instalador `systemd` (`midi.service`, `User=www`); en el VPS actual el servicio corre bajo Supervisor de aaPanel (`chatbotfastapi`, `user=root`). Ver [operación en VPS](./docs/10-operacion-vps-dominios-sqlite.md).
+- [Migraciones SQLite](./storage/migrations/EGM.md): orden, checksums y reglas de evolución del esquema.
 - `docs/`: documentación de diseño y diagramas; ver [índice del paquete](./docs/README.md).
 - `knowledge/`: `dominios.json` y `aprendido.json` son **semilla de migración**; el runtime lee SQLite.
-- `scripts/`: `seed_kb.py`, migración one-shot de la KB.
+- [Scripts](./scripts/EGM.md): `backup_midi.sh` y `seed_kb.py`.
 - `tests/`: pruebas; fuera del contrato por ser test-only.
 - `data/`: base local heredada (`asistente.db`); no la referencia `config/settings.py`.
 
@@ -66,6 +71,7 @@ Flujo actual:
 - **Unidad de trabajo.** El cierre del turno escribe estado, mensaje, evidencia, validación, cierre y outbox en una sola transacción. Si falla, responde `503` reintentable.
 - **Auditoría outbox.** La auditoría se escribe primero en `auditoria_outbox` y el relay la mueve a `auditoria` con `INSERT OR IGNORE` por `idempotency_key`.
 - **Validación opcional.** La revisión no bloquea la respuesta. El caso nace `pendiente`, se toma con lease de 48 h y se decide con versión optimista. No hay autoaprobación de propuestas.
+- **Aprendizaje gobernado.** Al cerrar una entrevista general, `ai/dominios.py` puede crear un dominio completo; `storage/dominios_aprendidos.py` lo registra en `dominio_aprendido` y publica una `kb_version`. Se puede revertir con `POST /dominios/{clave}/revertir` sin borrar conocimiento. Las frases y palabras manuales siguen entrando como propuestas.
 - **Confianza no gating.** Los seis componentes y sus pesos son fijos; la confianza decide revisión, no el tipo de respuesta. La muestra dorada es determinista al 5 % por `turno_id`.
 - **API key compartida.** Los endpoints de negocio exigen `X-API-Key`; la clave debe coincidir con `API_KEY_IA` de CEMJR.
 - **Herramientas de solo lectura.** `tools/php_client.py` solo hace GET a `/Api/...`; no crea pacientes, citas ni facturas.
@@ -82,6 +88,7 @@ Flujo actual:
 - Llamadas HTTP GET a PHP (`PHP_BASE_URL`).
 - Llamadas a proveedores de IA y a Gemini para embeddings.
 - Tareas de fondo: indexación de memoria y relay periódico de auditoría.
+- Escritura de dominios aprendidos (`dominio`, tablas hijas, `dominio_aprendido`) y publicación de una `kb_version` al cerrar una entrevista general que pasa los filtros.
 - Logs de consultas y errores; no se registra el texto crudo de la consulta en logs, solo longitud y hash.
 - Sin escritura en MySQL, sin creación de pacientes desde FastAPI y sin correo.
 

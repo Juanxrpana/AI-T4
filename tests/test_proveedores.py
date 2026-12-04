@@ -10,6 +10,7 @@ from ai.base import ProveedorIA
 from ai.openai_compatible import (
     ConfigProveedor,
     ProveedorOpenAICompatible,
+    RespuestaInvalida,
     _es_json,
     _resumen_content,
     _resumen_reasoning,
@@ -62,6 +63,7 @@ def test_es_json_acepta_fences_y_rechaza_vacio():
     assert not _es_json("")
     assert not _es_json("   ")
     assert not _es_json("texto plano")
+    assert not _es_json("{}")
 
 
 def test_resumen_content_y_reasoning():
@@ -143,6 +145,32 @@ def test_reintenta_cuando_el_modelo_devuelve_vacio(monkeypatch):
     assert resultado["tipo_respuesta"] == "derivar"
     assert len(llamadas) == 3
     assert llamadas == [(True, None), (False, True), (False, True)]
+
+
+def test_json_invalido_agota_reintentos_y_falla(monkeypatch):
+    proveedor = ProveedorOpenAICompatible(
+        ConfigProveedor(
+            nombre="custom",
+            api_key="k",
+            base_url="https://example.test/v1",
+            modelo="m",
+        )
+    )
+    respuesta = SimpleNamespace(choices=[SimpleNamespace(
+        message=SimpleNamespace(content="{}"), finish_reason="stop"
+    )])
+    llamadas = []
+
+    async def fake_crear(modelo, mensajes, usar_tools=True, usar_json=None):
+        llamadas.append((usar_tools, usar_json))
+        return respuesta
+
+    monkeypatch.setattr(proveedor, "_crear", fake_crear)
+
+    with pytest.raises(RespuestaInvalida):
+        asyncio.run(proveedor._con_modelo("m", []))
+
+    assert len(llamadas) == 3
 
 
 def test_no_reintenta_si_el_primer_json_es_valido(monkeypatch):

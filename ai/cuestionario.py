@@ -41,6 +41,25 @@ def _similitud(a: str, b: str) -> float:
 
 _UMBRAL_EJEMPLO = 0.60
 
+_CLAUSULAS = re.compile(
+    r"[,;.]|\b(?:pero|aunque|sino|embargo)\b",
+    re.IGNORECASE,
+)
+
+
+def _similitud_ejemplos(texto: str, ejemplos: list[str]) -> float:
+    """Similitud por cláusula; una cláusula negada no activa un ejemplo."""
+    mejor = 0.0
+    for clausula in _CLAUSULAS.split(texto or ""):
+        if not clausula.strip():
+            continue
+        negada = evidencia.contar_negaciones(clausula) > 0
+        for ejemplo in ejemplos:
+            score = 0.0 if negada else _similitud(clausula, ejemplo)
+            if score > mejor:
+                mejor = score
+    return mejor
+
 
 def detectar_candidatos(texto: str, limite: int = 3) -> list[dict]:
     """Ranking de dominios por palabra clave positiva o ejemplo parecido."""
@@ -49,10 +68,7 @@ def detectar_candidatos(texto: str, limite: int = 3) -> list[dict]:
         if evidencia.coincide(texto, cfg.get("palabras_clave", [])):
             score = 1.0
         else:
-            score = max(
-                (_similitud(texto, ejemplo) for ejemplo in cfg.get("ejemplos", [])),
-                default=0.0,
-            )
+            score = _similitud_ejemplos(texto, cfg.get("ejemplos", []))
         if score > 0:
             resultados.append({
                 "dominio": clave,
