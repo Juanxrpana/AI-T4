@@ -133,8 +133,8 @@ Temperatura 0,3; `max_tokens` 2000; umbral de ejemplo 0,60; umbral de duplicado
 
 **¿Qué alternativas descartaron?**
 Un modelo local (recursos y mantenimiento), un clasificador supervisado (falta de
-datos etiquetados) y reglas puras (rigidez). El proveedor tiene cadena de respaldo
-para no depender de uno solo.
+datos etiquetados) y reglas puras (rigidez). El proveedor actual es OpenCode; el
+fallback es opcional.
 
 ## 3.2 Datos y preprocesamiento
 
@@ -196,9 +196,14 @@ Dolor de pecho con preguntas y orientación, emergencia, catálogo, lista de
 dominios, rechazo de ataque, registro de paciente y un dominio aprendido.
 
 **¿Qué pasa si el proveedor falla?**
-La cadena de respaldo intenta el siguiente modelo/proveedor. Si todos fallan, se
-devuelve una respuesta de derivación y se registra el error. La demo debe tener
-capturas de respaldo.
+OpenCode es el proveedor actual. Si se configura fallback, se prueba el siguiente
+modelo/proveedor; si no hay fallback o todos fallan, se devuelve una respuesta de
+derivación y se registra el error. La demo debe tener capturas de respaldo.
+
+**¿Se usan embeddings?**
+No en la ficha. C-07 es opcional: Gemini calcula embeddings en segundo plano y
+`/memoria/similares` los expone, pero la orientación usa memoria exacta por
+usuario/paciente. El LLM actual es OpenCode; Gemini no redacta la orientación.
 
 **¿Qué pasa si la respuesta del modelo viene vacía?**
 Se detecta `{}`, se reintenta con una instrucción correctiva y, si persiste, se

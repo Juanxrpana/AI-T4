@@ -1,0 +1,92 @@
+@startuml Microservicio_MIDI_1_2_2
+' Diagrama 1.2.2 - Casos de uso del microservicio MIDI
+' Para draw.io: Arrange > Insert > Advanced > PlantUML
+
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam nodesep 25
+skinparam ranksep 45
+skinparam usecase {
+  BackgroundColor #EEF2FF
+  BorderColor #4F46E5
+  FontColor #1E1B4B
+}
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+}
+
+actor "Usuario" as USR
+actor "Sistema PHP CEMJR" as PHP
+
+rectangle "Microservicio MIDI" {
+  package "Servicios expuestos" {
+    usecase "CU-02\nOrientar consulta" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-04\nDominios disponibles" as CU04
+    usecase "CU-06\nPreparar registro" as CU06
+    usecase "CU-07\nAuditar consultas" as CU07
+    usecase "CU-08\nAdministrar conocimiento" as CU08
+    usecase "CU-09\nGestionar memoria" as CU09
+    usecase "CU-10\nValidar casos" as CU10
+    usecase "CU-11\nRevertir dominio" as CU11
+  }
+
+  package "Incluidos internos" {
+    usecase "CU-12\nDetectar dominio" as CU12
+    usecase "CU-13\nCuestionario" as CU13
+    usecase "CU-14\nAlarmas" as CU14
+    usecase "CU-15\nPaciente y antecedentes" as CU15
+    usecase "CU-16\nRecuperar memoria" as CU16
+    usecase "CU-17\nRedactar orientación" as CU17
+    usecase "CU-18\nEspecialidad y pruebas" as CU18
+    usecase "CU-19\nAcción de cita" as CU19
+    usecase "CU-20\nAprender dominio" as CU20
+    usecase "CU-21\nGuardar en KB" as CU21
+    usecase "CU-22\nGuardar turno" as CU22
+    usecase "CU-23\nGuardar memoria" as CU23
+  }
+}
+
+USR --> CU02
+USR --> CU03
+USR --> CU04
+USR --> CU06
+USR --> CU07
+USR --> CU08
+USR --> CU09
+USR --> CU10
+USR --> CU11
+
+PHP --> CU02
+PHP --> CU03
+PHP --> CU06
+PHP --> CU07
+PHP --> CU10
+
+CU02 ..> CU12 : <<include>>
+CU02 ..> CU13 : <<include>>
+CU02 ..> CU17 : <<include>>
+CU02 ..> CU22 : <<include>>
+CU13 ..> CU14 : <<include>>
+CU13 ..> CU15 : <<extend>>
+CU13 ..> CU16 : <<extend>>
+CU17 ..> CU18 : <<include>>
+CU18 ..> CU19 : <<extend>>
+CU20 ..> CU21 : <<include>>
+CU08 ..> CU21 : <<include>>
+CU11 ..> CU21 : <<include>>
+CU09 ..> CU23 : <<include>>
+
+note right of PHP : MIDI es la frontera;\nno es actor externo
+
+@enduml

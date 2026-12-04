@@ -1,0 +1,46 @@
+@startuml Casos_PHP
+' 1.10.2 Vista del actor Sistema PHP CEMJR
+' Para draw.io: Arrange > Insert > Advanced > PlantUML
+
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam usecase {
+  BackgroundColor #FFF7ED
+  BorderColor #EA580C
+  FontColor #7C2D12
+}
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+
+actor "Sistema PHP CEMJR" as PHP
+
+rectangle "Sistema CEM Jehová Rafa" {
+  package "Servicios que presta PHP" {
+    usecase "CU-01\nIniciar sesión" as CU01
+    usecase "CU-02\nProxy /orientar" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-05\nNavegar a módulos" as CU05
+    usecase "CU-06\nConfirmar alta\nde paciente" as CU06
+    usecase "CU-07\nMódulo de auditoría" as CU07
+    usecase "CU-10\nMódulo de validación" as CU10
+  }
+}
+
+PHP --> CU01
+PHP --> CU02
+PHP --> CU03
+PHP --> CU05
+PHP --> CU06
+PHP --> CU07
+PHP --> CU10
+
+note bottom of PHP : CU-01 y CU-05 son de PHP;\nlos casos de MIDI se detallan\nen 1.2.2 y 1.10.3.
+
+@enduml

@@ -1,0 +1,65 @@
+@startuml Casos_MIDI_Interno
+' 1.10.3 Vista interna del subsistema MIDI
+' Para draw.io: Arrange > Insert > Advanced > PlantUML
+
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam usecase {
+  BackgroundColor #E0E7FF
+  BorderColor #4338CA
+  FontColor #1E1B4B
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+}
+
+actor "MIDI" as MIDI
+
+rectangle "MIDI" {
+  package "Núcleo" {
+    usecase "CU-12\nDetectar dominio" as CU12
+    usecase "CU-13\nCuestionario" as CU13
+    usecase "CU-14\nAlarmas" as CU14
+    usecase "CU-15\nPaciente y antecedentes" as CU15
+    usecase "CU-16\nRecuperar memoria" as CU16
+    usecase "CU-17\nRedactar orientación" as CU17
+    usecase "CU-18\nEspecialidad y pruebas" as CU18
+    usecase "CU-19\nAcción de cita" as CU19
+    usecase "CU-20\nAprender dominio" as CU20
+  }
+  package "Persistencia SQLite" {
+    usecase "CU-21\nGuardar en KB\ny publicar versión" as CU21
+    usecase "CU-22\nGuardar turno" as CU22
+    usecase "CU-23\nGuardar memoria" as CU23
+  }
+}
+
+MIDI --> CU12
+MIDI --> CU13
+MIDI --> CU14
+MIDI --> CU15
+MIDI --> CU16
+MIDI --> CU17
+MIDI --> CU18
+MIDI --> CU19
+MIDI --> CU20
+MIDI --> CU21
+MIDI --> CU22
+MIDI --> CU23
+
+CU13 ..> CU14 : <<include>>
+CU13 ..> CU15 : <<extend>>
+CU13 ..> CU16 : <<extend>>
+CU17 ..> CU18 : <<include>>
+CU18 ..> CU19 : <<extend>>
+CU20 ..> CU21 : <<include>>
+
+note right of MIDI : En la vista formal MIDI es la frontera;\naquí se muestra como subsistema.
+
+@enduml

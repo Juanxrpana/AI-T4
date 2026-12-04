@@ -1,8 +1,8 @@
 ---
 title: "Diagrama general de casos de uso del sistema"
 subtitle: "Sistema CEM Jehová Rafa · Componente inteligente MIDI"
-version: "2.0"
-date: "2026-12-03"
+version: "3.0"
+date: "2026-12-04"
 ---
 
 # 1. Diagrama general de casos de uso del sistema
@@ -12,120 +12,233 @@ date: "2026-12-03"
 | Elemento | Detalle |
 |---|---|
 | **Nombre** | Diagrama general de casos de uso del sistema CEM Jehová Rafa con énfasis en MIDI |
-| **Tipo** | Diagrama UML de casos de uso (vista de contexto) |
+| **Tipo** | Diagrama UML de casos de uso (vista de contexto y vista del microservicio) |
 | **Propósito** | Identificar actores, servicios del sistema y el lugar que ocupa el componente inteligente dentro de la operación de la clínica |
-| **Alcance** | Sistema web CEM Jehová Rafa + componente inteligente MIDI |
-| **Nivel** | Contexto general / caja negra |
-| **Actores** | Usuario, Sistema PHP CEMJR, MIDI |
+| **Alcance** | Sistema web CEM Jehová Rafa + microservicio MIDI |
+| **Nivel** | Contexto general / microservicio |
+| **Actores** | Contexto: Usuario, Sistema PHP CEMJR y MIDI (subsistema). Microservicio: Usuario y Sistema PHP; MIDI es la frontera. |
 | **Fuente** | `main.py`, `guia.md`, `ai/`, `tools/`, `config/modulos.py`, `EGM.md` |
 
 > **Decisión de modelado:** el proveedor de IA y SQLite **no son actores**. El proveedor es un componente interno de MIDI (C-08) y SQLite es su persistencia (C-05/C-06). El paciente tampoco es actor: el personal lo registra y consulta.
 
-## 1.2 Diagrama general
+## 1.2 Diagramas de casos de uso
 
-> **Lectura:** el rectángulo gris es el sistema CEM. El bloque central es MIDI. El usuario entra por el sistema PHP; PHP actúa como proxy y fuente de datos; MIDI ejecuta los casos internos y las escrituras en su base local. Las relaciones `<<include>>` y `<<extend>>` muestran dependencias; la persistencia se agrupa en tres casos para no llenar el diagrama de tablas.
+### 1.2.1 Diagrama de contexto
 
-```mermaid
-flowchart LR
-    USR(["Usuario"])
-    PHP(["Sistema PHP CEMJR"])
-    MIDI(["MIDI"])
+> **Lectura:** el rectángulo gris es el sistema CEM. El bloque central es MIDI. El usuario entra por PHP; PHP actúa como proxy y fuente de datos; MIDI ejecuta los casos internos y las escrituras en su base local. La persistencia está dentro de MIDI, no como sistema aparte.
 
-    subgraph SIS["Sistema CEM Jehová Rafa"]
-        direction TB
+> **Nota de modelado:** en esta vista MIDI aparece como **subsistema/actor de sistema** porque la frontera es el CEM completo. En la vista formal del microservicio (1.2.2), MIDI es la frontera y no un actor externo. `CU-01` y `CU-05` son de PHP y no pasan por MIDI.
 
-        subgraph HUM["Casos del usuario"]
-            direction TB
-            CU01["CU-01<br/>Iniciar sesión"]
-            CU02["CU-02<br/>Orientar consulta"]
-            CU03["CU-03<br/>Consultar catálogo<br/>y directorio"]
-            CU04["CU-04<br/>Consultar dominios<br/>disponibles"]
-            CU05["CU-05<br/>Navegar a módulos"]
-            CU06["CU-06<br/>Preparar registro<br/>de paciente"]
-            CU07["CU-07<br/>Auditar consultas"]
-            CU08["CU-08<br/>Administrar<br/>conocimiento"]
-            CU09["CU-09<br/>Gestionar memoria"]
-            CU10["CU-10<br/>Validar casos"]
-            CU11["CU-11<br/>Revertir dominio<br/>aprendido"]
-        end
+```plantuml
+@startuml Contexto_CEM_MIDI
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam nodesep 25
+skinparam ranksep 45
+skinparam usecase {
+  BackgroundColor #EEF2FF
+  BorderColor #4F46E5
+  FontColor #1E1B4B
+}
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+}
 
-        subgraph NUC["Núcleo MIDI"]
-            direction TB
-            CU12["CU-12<br/>Detectar dominio"]
-            CU13["CU-13<br/>Aplicar cuestionario<br/>guiado"]
-            CU14["CU-14<br/>Evaluar señales<br/>de alarma"]
-            CU15["CU-15<br/>Identificar paciente<br/>y antecedentes"]
-            CU16["CU-16<br/>Recuperar memoria"]
-            CU17["CU-17<br/>Redactar orientación"]
-            CU18["CU-18<br/>Sugerir especialidad<br/>y pruebas"]
-            CU19["CU-19<br/>Ofrecer acción de cita"]
-            CU20["CU-20<br/>Aprender dominio"]
-        end
+actor "Usuario" as USR
+actor "Sistema PHP CEMJR" as PHP
+actor "MIDI" as MIDI
 
-        subgraph PER["Persistencia en SQLite"]
-            direction TB
-            CU21["CU-21<br/>Guardar en KB<br/>y publicar versión"]
-            CU22["CU-22<br/>Guardar turno<br/>sesión · evidencia<br/>auditoría · validación"]
-            CU23["CU-23<br/>Guardar memoria"]
-        end
-    end
+rectangle "Sistema CEM Jehová Rafa" {
+  package "Casos del usuario" {
+    usecase "CU-01\nIniciar sesión" as CU01
+    usecase "CU-02\nOrientar consulta" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-04\nDominios disponibles" as CU04
+    usecase "CU-05\nNavegar a módulos" as CU05
+    usecase "CU-06\nPreparar registro" as CU06
+    usecase "CU-07\nAuditar consultas" as CU07
+    usecase "CU-08\nAdministrar conocimiento" as CU08
+    usecase "CU-09\nGestionar memoria" as CU09
+    usecase "CU-10\nValidar casos" as CU10
+    usecase "CU-11\nRevertir dominio" as CU11
+  }
 
-    USR --> CU01
-    USR --> CU02
-    USR --> CU03
-    USR --> CU04
-    USR --> CU05
-    USR --> CU06
-    USR --> CU07
-    USR --> CU08
-    USR --> CU09
-    USR --> CU10
-    USR --> CU11
+  rectangle "MIDI" as MIDISYS {
+    package "Núcleo" {
+      usecase "CU-12\nDetectar dominio" as CU12
+      usecase "CU-13\nCuestionario" as CU13
+      usecase "CU-14\nAlarmas" as CU14
+      usecase "CU-15\nPaciente y antecedentes" as CU15
+      usecase "CU-16\nRecuperar memoria" as CU16
+      usecase "CU-17\nRedactar orientación" as CU17
+      usecase "CU-18\nEspecialidad y pruebas" as CU18
+      usecase "CU-19\nAcción de cita" as CU19
+      usecase "CU-20\nAprender dominio" as CU20
+    }
+    package "Persistencia SQLite" {
+      usecase "CU-21\nGuardar en KB\ny publicar versión" as CU21
+      usecase "CU-22\nGuardar turno" as CU22
+      usecase "CU-23\nGuardar memoria" as CU23
+    }
+  }
+}
 
-    PHP --> CU01
-    PHP --> CU02
-    PHP --> CU03
-    PHP --> CU06
-    PHP --> CU07
-    PHP --> CU10
+USR --> CU01
+USR --> CU02
+USR --> CU03
+USR --> CU04
+USR --> CU05
+USR --> CU06
+USR --> CU07
+USR --> CU08
+USR --> CU09
+USR --> CU10
+USR --> CU11
 
-    MIDI --> CU12
-    MIDI --> CU13
-    MIDI --> CU14
-    MIDI --> CU15
-    MIDI --> CU16
-    MIDI --> CU17
-    MIDI --> CU18
-    MIDI --> CU19
-    MIDI --> CU20
-    MIDI --> CU21
-    MIDI --> CU22
-    MIDI --> CU23
+PHP --> CU01
+PHP --> CU02
+PHP --> CU03
+PHP --> CU05
+PHP --> CU06
+PHP --> CU07
+PHP --> CU10
 
-    CU02 -.->|"<<include>>"| CU12
-    CU02 -.->|"<<include>>"| CU13
-    CU02 -.->|"<<include>>"| CU17
-    CU02 -.->|"<<include>>"| CU22
-    CU13 -.->|"<<include>>"| CU14
-    CU13 -.->|"<<extend>>"| CU15
-    CU13 -.->|"<<extend>>"| CU16
-    CU17 -.->|"<<include>>"| CU18
-    CU18 -.->|"<<extend>>"| CU19
-    CU20 -.->|"<<include>>"| CU21
-    CU08 -.->|"<<include>>"| CU21
-    CU11 -.->|"<<include>>"| CU21
-    CU09 -.->|"<<include>>"| CU23
+MIDI --> CU12
+MIDI --> CU13
+MIDI --> CU14
+MIDI --> CU15
+MIDI --> CU16
+MIDI --> CU17
+MIDI --> CU18
+MIDI --> CU19
+MIDI --> CU20
+MIDI --> CU21
+MIDI --> CU22
+MIDI --> CU23
 
-    classDef actor fill:#1f2937,color:#ffffff,stroke:#111827,stroke-width:2px
-    classDef uc fill:#eef2ff,color:#1e1b4b,stroke:#4f46e5,stroke-width:1.5px
-    classDef core fill:#e0e7ff,color:#1e1b4b,stroke:#4338ca,stroke-width:2px
-    classDef per fill:#ecfdf5,color:#064e3b,stroke:#047857,stroke-width:1.5px
-    classDef ext fill:#fff7ed,color:#7c2d12,stroke:#ea580c,stroke-width:1.5px
+CU02 ..> CU12 : <<include>>
+CU02 ..> CU13 : <<include>>
+CU02 ..> CU17 : <<include>>
+CU02 ..> CU22 : <<include>>
+CU13 ..> CU14 : <<include>>
+CU13 ..> CU15 : <<extend>>
+CU13 ..> CU16 : <<extend>>
+CU17 ..> CU18 : <<include>>
+CU18 ..> CU19 : <<extend>>
+CU20 ..> CU21 : <<include>>
+CU08 ..> CU21 : <<include>>
+CU11 ..> CU21 : <<include>>
+CU09 ..> CU23 : <<include>>
 
-    class USR,PHP,MIDI actor
-    class CU01,CU02,CU03,CU04,CU05,CU06,CU07,CU08,CU09,CU10,CU11 uc
-    class CU12,CU13,CU14,CU15,CU16,CU17,CU18,CU19,CU20 core
-    class CU21,CU22,CU23 per
+note right of MIDI : En el contexto, MIDI es\nsubsistema/actor de sistema.\nCU-01 y CU-05 no pasan por MIDI.
+
+@enduml
+```
+
+### 1.2.2 Diagrama de casos de uso del microservicio MIDI
+
+**Frontera:** MIDI. **Actores:** Usuario y Sistema PHP. El proveedor de IA y SQLite son componentes internos, no actores.
+
+```plantuml
+@startuml Microservicio_MIDI_1_2_2
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam nodesep 25
+skinparam ranksep 45
+skinparam usecase {
+  BackgroundColor #EEF2FF
+  BorderColor #4F46E5
+  FontColor #1E1B4B
+}
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+}
+
+actor "Usuario" as USR
+actor "Sistema PHP CEMJR" as PHP
+
+rectangle "Microservicio MIDI" {
+  package "Servicios expuestos" {
+    usecase "CU-02\nOrientar consulta" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-04\nDominios disponibles" as CU04
+    usecase "CU-06\nPreparar registro" as CU06
+    usecase "CU-07\nAuditar consultas" as CU07
+    usecase "CU-08\nAdministrar conocimiento" as CU08
+    usecase "CU-09\nGestionar memoria" as CU09
+    usecase "CU-10\nValidar casos" as CU10
+    usecase "CU-11\nRevertir dominio" as CU11
+  }
+
+  package "Incluidos internos" {
+    usecase "CU-12\nDetectar dominio" as CU12
+    usecase "CU-13\nCuestionario" as CU13
+    usecase "CU-14\nAlarmas" as CU14
+    usecase "CU-15\nPaciente y antecedentes" as CU15
+    usecase "CU-16\nRecuperar memoria" as CU16
+    usecase "CU-17\nRedactar orientación" as CU17
+    usecase "CU-18\nEspecialidad y pruebas" as CU18
+    usecase "CU-19\nAcción de cita" as CU19
+    usecase "CU-20\nAprender dominio" as CU20
+    usecase "CU-21\nGuardar en KB" as CU21
+    usecase "CU-22\nGuardar turno" as CU22
+    usecase "CU-23\nGuardar memoria" as CU23
+  }
+}
+
+USR --> CU02
+USR --> CU03
+USR --> CU04
+USR --> CU06
+USR --> CU07
+USR --> CU08
+USR --> CU09
+USR --> CU10
+USR --> CU11
+
+PHP --> CU02
+PHP --> CU03
+PHP --> CU06
+PHP --> CU07
+PHP --> CU10
+
+CU02 ..> CU12 : <<include>>
+CU02 ..> CU13 : <<include>>
+CU02 ..> CU17 : <<include>>
+CU02 ..> CU22 : <<include>>
+CU13 ..> CU14 : <<include>>
+CU13 ..> CU15 : <<extend>>
+CU13 ..> CU16 : <<extend>>
+CU17 ..> CU18 : <<include>>
+CU18 ..> CU19 : <<extend>>
+CU20 ..> CU21 : <<include>>
+CU08 ..> CU21 : <<include>>
+CU11 ..> CU21 : <<include>>
+CU09 ..> CU23 : <<include>>
+
+note right of PHP : MIDI es la frontera;\nno es actor externo.
+
+@enduml
 ```
 
 ## 1.3 Actores del sistema
@@ -135,6 +248,8 @@ flowchart LR
 | **Usuario** | Humano | Personal del centro: recepción, médico, administrador o superusuario. Los roles se explican aparte; no son actores distintos. | Envía consultas, usa el chat, consulta catálogo/dominios, prepara pacientes, audita, administra conocimiento y valida casos. |
 | **Sistema PHP CEMJR** | Sistema | Sistema de gestión existente: autenticación, pacientes, citas, catálogo y datos clínicos. | Actúa como proxy del chat, entrega catálogo y datos de solo lectura, confirma el alta del paciente y aloja los módulos de auditoría/validación. |
 | **MIDI** | Sistema | Componente inteligente de orientación clínica. | Detecta dominio, pregunta, evalúa alarmas, redacta, aprende y persiste en su base local. |
+
+> **Matiz UML:** en la vista de contexto (1.2.1) MIDI es un subsistema/actor de sistema; en la vista formal (1.2.2) MIDI es la frontera y los actores son Usuario y PHP.
 
 **No son actores:**
 
@@ -267,6 +382,8 @@ flowchart LR
 
 **Leyenda:** ● = participa directamente.
 
+> En la vista formal del microservicio (1.2.2), MIDI es la frontera; la columna MIDI indica ejecución interna, no un actor externo.
+
 ## 1.7 Requisitos funcionales que soporta el diagrama
 
 | ID | Requisito | Casos de uso |
@@ -302,169 +419,46 @@ flowchart LR
 
 ## 1.9 Guion breve para la diapositiva
 
-> «El diagrama tiene tres actores: el usuario, el sistema PHP y MIDI. El usuario entra por PHP; PHP autentica, presta datos y confirma el alta del paciente; MIDI detecta el dominio, pregunta, evalúa alarmas, redacta y aprende. Las escrituras en SQLite se modelan como casos: guardar en KB, guardar turno y guardar memoria. El proveedor de IA y SQLite no son actores: son componentes internos. La decisión clínica final queda en el médico.»
+> «En el diagrama de contexto hay tres actores: usuario, PHP y MIDI como subsistema. En la vista formal del microservicio, MIDI es la frontera y los actores son usuario y PHP. El usuario entra por PHP; PHP autentica, presta datos y confirma el alta; MIDI detecta dominio, pregunta, evalúa alarmas, redacta y aprende. Las escrituras en SQLite se modelan como casos: guardar en KB, guardar turno y guardar memoria. El proveedor y SQLite no son actores.»
 
-## 1.10 Diagramas por actor
+## 1.10 Vistas por actor y del subsistema
 
 ### 1.10.1 Actor Usuario
 
-```mermaid
-flowchart LR
-    USR(["Usuario"])
-    subgraph U["Casos del usuario"]
-        direction TB
-        CU01["CU-01<br/>Iniciar sesión"]
-        CU02["CU-02<br/>Orientar consulta"]
-        CU03["CU-03<br/>Consultar catálogo"]
-        CU04["CU-04<br/>Consultar dominios"]
-        CU05["CU-05<br/>Navegar a módulos"]
-        CU06["CU-06<br/>Preparar registro"]
-        CU07["CU-07<br/>Auditar consultas"]
-        CU08["CU-08<br/>Administrar conocimiento"]
-        CU09["CU-09<br/>Gestionar memoria"]
-        CU10["CU-10<br/>Validar casos"]
-        CU11["CU-11<br/>Revertir dominio"]
-    end
-    USR --> CU01
-    USR --> CU02
-    USR --> CU03
-    USR --> CU04
-    USR --> CU05
-    USR --> CU06
-    USR --> CU07
-    USR --> CU08
-    USR --> CU09
-    USR --> CU10
-    USR --> CU11
-    classDef actor fill:#1f2937,color:#ffffff,stroke:#111827,stroke-width:2px
-    classDef uc fill:#eef2ff,color:#1e1b4b,stroke:#4f46e5,stroke-width:1.5px
-    class USR actor
-    class CU01,CU02,CU03,CU04,CU05,CU06,CU07,CU08,CU09,CU10,CU11 uc
-```
-
-### 1.10.2 Actor Sistema PHP
-
-```mermaid
-flowchart LR
-    PHP(["Sistema PHP CEMJR"])
-    subgraph P["Servicios que presta PHP"]
-        direction TB
-        CU01["CU-01<br/>Iniciar sesión"]
-        CU02["CU-02<br/>Orientar consulta<br/>(proxy)"]
-        CU03["CU-03<br/>Catálogo y directorio"]
-        CU06["CU-06<br/>Confirmar alta<br/>de paciente"]
-        CU07["CU-07<br/>Módulo de auditoría"]
-        CU10["CU-10<br/>Módulo de validación"]
-    end
-    PHP --> CU01
-    PHP --> CU02
-    PHP --> CU03
-    PHP --> CU06
-    PHP --> CU07
-    PHP --> CU10
-    classDef actor fill:#1f2937,color:#ffffff,stroke:#111827,stroke-width:2px
-    classDef uc fill:#fff7ed,color:#7c2d12,stroke:#ea580c,stroke-width:1.5px
-    class PHP actor
-    class CU01,CU02,CU03,CU06,CU07,CU10 uc
-```
-
-### 1.10.3 Actor MIDI
-
-```mermaid
-flowchart LR
-    MIDI(["MIDI"])
-    subgraph N["Núcleo"]
-        direction TB
-        CU12["CU-12<br/>Detectar dominio"]
-        CU13["CU-13<br/>Cuestionario guiado"]
-        CU14["CU-14<br/>Señales de alarma"]
-        CU15["CU-15<br/>Paciente y antecedentes"]
-        CU16["CU-16<br/>Recuperar memoria"]
-        CU17["CU-17<br/>Redactar orientación"]
-        CU18["CU-18<br/>Sugerir especialidad"]
-        CU19["CU-19<br/>Ofrecer acción de cita"]
-        CU20["CU-20<br/>Aprender dominio"]
-    end
-    subgraph Q["Persistencia"]
-        direction TB
-        CU21["CU-21<br/>Guardar en KB<br/>y publicar versión"]
-        CU22["CU-22<br/>Guardar turno"]
-        CU23["CU-23<br/>Guardar memoria"]
-    end
-    MIDI --> CU12
-    MIDI --> CU13
-    MIDI --> CU14
-    MIDI --> CU15
-    MIDI --> CU16
-    MIDI --> CU17
-    MIDI --> CU18
-    MIDI --> CU19
-    MIDI --> CU20
-    MIDI --> CU21
-    MIDI --> CU22
-    MIDI --> CU23
-    CU13 -.->|include| CU14
-    CU13 -.->|extend| CU15
-    CU13 -.->|extend| CU16
-    CU17 -.->|include| CU18
-    CU18 -.->|extend| CU19
-    CU20 -.->|include| CU21
-    classDef actor fill:#1f2937,color:#ffffff,stroke:#111827,stroke-width:2px
-    classDef core fill:#e0e7ff,color:#1e1b4b,stroke:#4338ca,stroke-width:2px
-    classDef per fill:#ecfdf5,color:#064e3b,stroke:#047857,stroke-width:1.5px
-    class MIDI actor
-    class CU12,CU13,CU14,CU15,CU16,CU17,CU18,CU19,CU20 core
-    class CU21,CU22,CU23 per
-```
-
-## 1.11 Apéndice: fuente PlantUML del diagrama general
-
 ```plantuml
-@startuml Casos_Uso_General
+@startuml Casos_Usuario
 left to right direction
+scale max 1920 width
 skinparam packageStyle rectangle
 skinparam actorStyle awesome
 skinparam shadowing false
 skinparam defaultFontName Arial
+skinparam linetype polyline
 skinparam usecase {
   BackgroundColor #EEF2FF
   BorderColor #4F46E5
   FontColor #1E1B4B
 }
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
 
 actor "Usuario" as USR
-actor "Sistema PHP CEMJR" as PHP
-actor "MIDI" as MIDI
 
 rectangle "Sistema CEM Jehová Rafa" {
-  usecase "CU-01 Iniciar sesión" as CU01
-  usecase "CU-02 Orientar consulta" as CU02
-  usecase "CU-03 Catálogo y directorio" as CU03
-  usecase "CU-04 Dominios disponibles" as CU04
-  usecase "CU-05 Navegar a módulos" as CU05
-  usecase "CU-06 Preparar registro" as CU06
-  usecase "CU-07 Auditar consultas" as CU07
-  usecase "CU-08 Administrar conocimiento" as CU08
-  usecase "CU-09 Gestionar memoria" as CU09
-  usecase "CU-10 Validar casos" as CU10
-  usecase "CU-11 Revertir dominio" as CU11
-
-  rectangle "Núcleo MIDI" {
-    usecase "CU-12 Detectar dominio" as CU12
-    usecase "CU-13 Cuestionario" as CU13
-    usecase "CU-14 Señales de alarma" as CU14
-    usecase "CU-15 Paciente y antecedentes" as CU15
-    usecase "CU-16 Recuperar memoria" as CU16
-    usecase "CU-17 Redactar orientación" as CU17
-    usecase "CU-18 Especialidad y pruebas" as CU18
-    usecase "CU-19 Acción de cita" as CU19
-    usecase "CU-20 Aprender dominio" as CU20
-  }
-
-  rectangle "Persistencia SQLite" {
-    usecase "CU-21 Guardar en KB" as CU21
-    usecase "CU-22 Guardar turno" as CU22
-    usecase "CU-23 Guardar memoria" as CU23
+  package "Casos del usuario" {
+    usecase "CU-01\nIniciar sesión" as CU01
+    usecase "CU-02\nOrientar consulta" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-04\nDominios disponibles" as CU04
+    usecase "CU-05\nNavegar a módulos" as CU05
+    usecase "CU-06\nPreparar registro" as CU06
+    usecase "CU-07\nAuditar consultas" as CU07
+    usecase "CU-08\nAdministrar conocimiento" as CU08
+    usecase "CU-09\nGestionar memoria" as CU09
+    usecase "CU-10\nValidar casos" as CU10
+    usecase "CU-11\nRevertir dominio" as CU11
   }
 }
 
@@ -480,12 +474,98 @@ USR --> CU09
 USR --> CU10
 USR --> CU11
 
+@enduml
+```
+
+### 1.10.2 Actor Sistema PHP
+
+```plantuml
+@startuml Casos_PHP
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam usecase {
+  BackgroundColor #FFF7ED
+  BorderColor #EA580C
+  FontColor #7C2D12
+}
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+
+actor "Sistema PHP CEMJR" as PHP
+
+rectangle "Sistema CEM Jehová Rafa" {
+  package "Servicios que presta PHP" {
+    usecase "CU-01\nIniciar sesión" as CU01
+    usecase "CU-02\nProxy /orientar" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-05\nNavegar a módulos" as CU05
+    usecase "CU-06\nConfirmar alta\nde paciente" as CU06
+    usecase "CU-07\nMódulo de auditoría" as CU07
+    usecase "CU-10\nMódulo de validación" as CU10
+  }
+}
+
 PHP --> CU01
 PHP --> CU02
 PHP --> CU03
+PHP --> CU05
 PHP --> CU06
 PHP --> CU07
 PHP --> CU10
+
+note bottom of PHP : CU-01 y CU-05 son de PHP;\nlos casos de MIDI se detallan\nen 1.2.2 y 1.10.3.
+
+@enduml
+```
+
+### 1.10.3 Vista interna del subsistema MIDI
+
+```plantuml
+@startuml Casos_MIDI_Interno
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam usecase {
+  BackgroundColor #E0E7FF
+  BorderColor #4338CA
+  FontColor #1E1B4B
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #94A3B8
+}
+
+actor "MIDI" as MIDI
+
+rectangle "MIDI" {
+  package "Núcleo" {
+    usecase "CU-12\nDetectar dominio" as CU12
+    usecase "CU-13\nCuestionario" as CU13
+    usecase "CU-14\nAlarmas" as CU14
+    usecase "CU-15\nPaciente y antecedentes" as CU15
+    usecase "CU-16\nRecuperar memoria" as CU16
+    usecase "CU-17\nRedactar orientación" as CU17
+    usecase "CU-18\nEspecialidad y pruebas" as CU18
+    usecase "CU-19\nAcción de cita" as CU19
+    usecase "CU-20\nAprender dominio" as CU20
+  }
+  package "Persistencia SQLite" {
+    usecase "CU-21\nGuardar en KB\ny publicar versión" as CU21
+    usecase "CU-22\nGuardar turno" as CU22
+    usecase "CU-23\nGuardar memoria" as CU23
+  }
+}
 
 MIDI --> CU12
 MIDI --> CU13
@@ -500,19 +580,28 @@ MIDI --> CU21
 MIDI --> CU22
 MIDI --> CU23
 
-CU02 ..> CU12 : <<include>>
-CU02 ..> CU13 : <<include>>
-CU02 ..> CU17 : <<include>>
-CU02 ..> CU22 : <<include>>
 CU13 ..> CU14 : <<include>>
 CU13 ..> CU15 : <<extend>>
 CU13 ..> CU16 : <<extend>>
 CU17 ..> CU18 : <<include>>
 CU18 ..> CU19 : <<extend>>
 CU20 ..> CU21 : <<include>>
-CU08 ..> CU21 : <<include>>
-CU11 ..> CU21 : <<include>>
-CU09 ..> CU23 : <<include>>
+
+note right of MIDI : En la vista formal MIDI es la frontera;\naquí se muestra como subsistema.
 
 @enduml
 ```
+
+## 1.11 Fuentes `.puml` para draw.io
+
+| Diagrama | Archivo |
+|---|---|
+| 1.2.1 Contexto | [`docs/diagramas/1.2.1-contexto.puml`](./diagramas/1.2.1-contexto.puml) |
+| 1.2.2 Microservicio MIDI | [`docs/diagramas/1.2.2-microservicio-midi.puml`](./diagramas/1.2.2-microservicio-midi.puml) |
+| 1.10.1 Usuario | [`docs/diagramas/1.10.1-usuario.puml`](./diagramas/1.10.1-usuario.puml) |
+| 1.10.2 PHP | [`docs/diagramas/1.10.2-php.puml`](./diagramas/1.10.2-php.puml) |
+| 1.10.3 MIDI interno | [`docs/diagramas/1.10.3-midi.puml`](./diagramas/1.10.3-midi.puml) |
+
+**En draw.io:** Arrange → Insert → Advanced → PlantUML, pega el contenido del archivo y pulsa **Insert**.
+
+> draw.io inserta el PlantUML como imagen renderizada. Si necesitas editar cada caja y flecha, se requiere un `.drawio` XML aparte.

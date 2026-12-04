@@ -319,7 +319,7 @@ Resumir: “El componente funciona, deja evidencia y está auditado; lo pendient
    Seis componentes con pesos fijos; umbral 0.60 y margen 0.15; la confianza solo decide revisión, no el tipo de respuesta.
 
 4. **¿Qué pasa si el proveedor falla?**
-   `ProveedorFallback` recorre la cadena; si todos fallan, el cuestionario devuelve una orientación genérica y el cierre general devuelve `derivar`.
+   OpenCode es el proveedor actual. Si se configura fallback, `ProveedorFallback` recorre la cadena; si no hay fallback o todos fallan, el cuestionario devuelve una orientación genérica y el cierre general devuelve `derivar`.
 
 5. **¿Cómo garantizan idempotencia?**
    `turno.peticion_id` es único y la respuesta se reproduce; `ControllerChat` envía un UUID v4 y FastAPI lo usa como clave de idempotencia. Si falta, FastAPI genera uno y advierte.

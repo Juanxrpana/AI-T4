@@ -1,0 +1,52 @@
+@startuml Casos_Usuario
+' 1.10.1 Vista del actor Usuario
+' Para draw.io: Arrange > Insert > Advanced > PlantUML
+
+left to right direction
+scale max 1920 width
+skinparam packageStyle rectangle
+skinparam actorStyle awesome
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam linetype polyline
+skinparam usecase {
+  BackgroundColor #EEF2FF
+  BorderColor #4F46E5
+  FontColor #1E1B4B
+}
+skinparam rectangle {
+  BackgroundColor #F8FAFC
+  BorderColor #64748B
+}
+
+actor "Usuario" as USR
+
+rectangle "Sistema CEM Jehová Rafa" {
+  package "Casos del usuario" {
+    usecase "CU-01\nIniciar sesión" as CU01
+    usecase "CU-02\nOrientar consulta" as CU02
+    usecase "CU-03\nCatálogo y directorio" as CU03
+    usecase "CU-04\nDominios disponibles" as CU04
+    usecase "CU-05\nNavegar a módulos" as CU05
+    usecase "CU-06\nPreparar registro" as CU06
+    usecase "CU-07\nAuditar consultas" as CU07
+    usecase "CU-08\nAdministrar conocimiento" as CU08
+    usecase "CU-09\nGestionar memoria" as CU09
+    usecase "CU-10\nValidar casos" as CU10
+    usecase "CU-11\nRevertir dominio" as CU11
+  }
+}
+
+USR --> CU01
+USR --> CU02
+USR --> CU03
+USR --> CU04
+USR --> CU05
+USR --> CU06
+USR --> CU07
+USR --> CU08
+USR --> CU09
+USR --> CU10
+USR --> CU11
+
+@enduml

@@ -49,7 +49,6 @@ flowchart LR
         GRD["C-09<br/>Guardrails"]
         KB[("C-05<br/>KB curada")]
         MEM[("C-06<br/>Memoria<br/>SQLite")]
-        VEC["C-07<br/>Memoria<br/>vectorizada"]
         AUD["C-12<br/>Auditoría"]
         APRE["C-13<br/>Aprendizaje<br/>de dominios"]
         ORQ --> NLU
@@ -63,8 +62,6 @@ flowchart LR
         APRE --> KB
         APRE --> MEM
         ORQ --> MEM
-        ORQ --> VEC
-        VEC --> MEM
         LLM --> GRD
     end
 
@@ -75,8 +72,7 @@ flowchart LR
         TOOLS["C-11<br/>Tools solo<br/>lectura"]
         PHP["CEMJR PHP"]
         DB[("MariaDB")]
-        IA["Proveedores IA"]
-        EMB["Embeddings"]
+        IA["OpenCode<br/>(LLM actual)"]
         CLI --> CACHE
         TOOLS --> CLI
         CLI --> PHP
@@ -86,7 +82,6 @@ flowchart LR
     EP --> ORQ
     ORQ --> CLI
     LLM --> IA
-    VEC --> EMB
     GRD --> EP
     EP --> MEM
     EP --> AUD
@@ -101,13 +96,15 @@ flowchart LR
     class UI,PROXY,CLI,CACHE,TOOLS channel
     class EP,AUTH,IDENT,AUX api
     class ORQ,NLU,DM,ALR,LLM,GRD,APRE core
-    class KB,MEM,VEC,AUD data
-    class PHP,DB,IA,EMB ext
+    class KB,MEM,AUD data
+    class PHP,DB,IA ext
 ```
+
+> **Estado actual:** el LLM es **OpenCode** (`deepseek-v4.1-flash`). C-07 (embeddings con Gemini) no se dibuja porque no se consume en el flujo clínico; el detalle queda en la tabla 2.4.
 
 ## 2.3 Vista 2: componentes del núcleo inteligente
 
-> **Lectura del diagrama:** esta vista aísla el núcleo. Se distinguen cuatro formas de inteligencia: **simbólica** (reglas y palabras clave), **determinista** (máquina de estados), **estadística** (similitud y embeddings) y **generativa** (modelo de lenguaje). Los guardrails controlan la salida antes de llegar al usuario.
+> **Lectura del diagrama:** esta vista aísla el núcleo. Se distinguen cuatro formas principales de inteligencia —**simbólica**, **determinista**, **estadística** y **generativa**— más dos capas transversales: **control** (guardrails) y **aprendizaje** (C-13). Los guardrails controlan la salida antes de llegar al usuario.
 
 ```mermaid
 flowchart LR
@@ -119,7 +116,6 @@ flowchart LR
     ORQ --> ALR["C-04<br/>Motor de alarmas"]
     ALR -->|"alarma"| EMG["Respuesta de emergencia"]
     CTX["Contexto clínico<br/>controles + patologías"] --> FICHA
-    MEMV["C-07<br/>Memoria vectorizada"] --> FICHA
     KB[("C-05<br/>KB curada")] --> NLU
     KB --> DM
     KB --> ALR
@@ -146,7 +142,7 @@ flowchart LR
 
     class NLU symbolic
     class DM,ALR determinist
-    class KB,MEMV,MEM,AUD stat
+    class KB,MEM,AUD stat
     class LLM gen
     class VAL guard
     class ORQ core
@@ -154,18 +150,70 @@ flowchart LR
     class IN,Q,FICHA,CTX,EMG,OUT,CAT io
 ```
 
+### 2.3.1 Explicación de los componentes del núcleo
+
+El núcleo no es “un modelo que responde”. Es un **pipeline de 13 componentes** con responsabilidades separadas. Cada uno tiene una función, una entrada/salida y un límite explícito.
+
+| Componente | Qué hace | Por qué existe | Entrada → Salida | Límite |
+|---|---|---|---|---|
+| **C-01 Orquestador** | Recibe la consulta, recupera estado, decide el flujo, cierra y persiste. | Es el único que conoce el orden completo del turno. | Consulta + sesión → respuesta estructurada | No decide clínica ni redacta. |
+| **C-02 NLU simbólica** | Detecta el dominio con palabras clave, alias, ejemplos y negación por cláusula. | Clasificación reproducible y barata, sin depender del LLM. | Texto → dominio o `None` | No pregunta ni cierra. |
+| **C-03 Motor de inferencia** | Máquina de estados: siguiente pregunta, suficiencia, progreso y cierre. | Garantiza 3–5 preguntas y evita repetir. | Estado + KB → pregunta o cierre | No redacta la orientación. |
+| **C-04 Motor de alarmas** | Busca señales de alarma con polaridad. | Protege el caso urgente antes de seguir preguntando. | Motivo + respuestas → emergencia | No diagnostica; solo deriva. |
+| **C-05 KB simbólica** | Dominios, preguntas, señales, especialidades, pruebas, asociaciones, descartes y ejemplos. | Es la fuente de verdad del conocimiento, versionada y auditable. | Consulta → reglas del dominio | No se entrena; se cura y se versiona. |
+| **C-06 Memoria operativa** | Sesiones, mensajes, estado y contexto del paciente. | Permite continuar la conversación y recuperar antecedentes. | Sesión/usuario → estado e historial | No es la base clínica. |
+| **C-07 Memoria vectorizada** | Embeddings de Gemini y similitud coseno (opcional). | Es una capacidad de búsqueda semántica; no se usa en la ficha actual. | Texto → vector (solo si Gemini está disponible) | No se consume en el flujo clínico; el LLM actual es OpenCode. |
+| **C-08 Capa generativa** | Redacta la orientación con OpenCode y el catálogo. | Aporta lenguaje natural y síntesis. | Ficha clínica → JSON crudo | No decide preguntas, botón ni ruta. |
+| **C-09 Guardrails** | Valida esquema, catálogo, alcance y salida; sanea texto. | Evita alucinaciones, fugas y respuestas peligrosas. | JSON del modelo → respuesta segura | No genera contenido clínico. |
+| **C-10 php_client** | GET de solo lectura a `/Api/...`. | Integra catálogo, pacientes y controles sin acoplarse a MySQL. | Endpoint + headers → JSON | No escribe ni crea pacientes. |
+| **C-11 Tools** | Herramientas de solo lectura para el modelo. | Permite consultar doctores, datos y controles bajo demanda. | Argumentos → datos | Solo lectura; sin acciones clínicas. |
+| **C-12 Auditoría** | Evidencia, outbox y trazas con latencia y modelo. | Hace el sistema trazable y revisable. | Evento del turno → registro append-only | No bloquea la respuesta. |
+| **C-13 Aprendizaje** | Crea dominios nuevos desde el flujo general, con filtros y reversión. | El conocimiento crece sin reentrenar el modelo. | Cierre + bloque `dominio_aprendido` → dominio + `kb_version` | No reentrena; no aprende datos de pacientes. |
+
+#### Recorrido de una consulta por los componentes
+
+1. **C-01** recibe la petición y recupera sesión, consulta y turno.
+2. **C-09** aplica `guard.detectar_ataque`, `alcance.clasificar` y `detectar_benigno`.
+3. **C-02** detecta el dominio contra **C-05**.
+4. Si hay dominio, **C-03** decide la siguiente pregunta y **C-04** revisa alarmas.
+5. **C-06** aporta estado e historial; **C-10/C-11** traen antecedentes si hay cédula; **C-07** es una capacidad opcional que no se consume en la ficha actual.
+6. **C-08** redacta la orientación con la ficha y el catálogo.
+7. **C-09** valida el JSON, el catálogo y la salida.
+8. **C-12** registra evidencia, auditoría y latencia.
+9. **C-13** evalúa si el cierre permite aprender un dominio y, si pasa, guarda en KB y publica versión.
+10. **C-01** devuelve el JSON y cierra la unidad de trabajo.
+
+#### Las formas de inteligencia del núcleo
+
+| Tipo | Componentes | Qué aporta |
+|---|---|---|
+| **Simbólica** | C-02, C-04, C-05 | Reglas explícitas, palabras clave, alarmas y conocimiento curado. |
+| **Determinista** | C-03 | Máquina de estados reproducible para preguntar y cerrar. |
+| **Estadística** | C-07 | Similitud semántica opcional; no se usa en la ficha actual. |
+| **Generativa** | C-08 | Lenguaje natural y síntesis de la orientación. |
+| **Control** | C-09 | Validación, alcance, saneado y catálogo real. |
+| **Aprendizaje** | C-13 | Nuevos dominios sin reentrenar el modelo base. |
+
+#### Lo que el núcleo no hace
+
+- No diagnostica ni receta.
+- No escribe en MariaDB ni crea pacientes.
+- No reentrena el modelo base.
+- No deja que el LLM decida el flujo, el botón o la ruta.
+- No usa SQLite como base clínica.
+
 ## 2.4 Inventario de componentes
 
 | ID | Componente | Archivo / función | Tipo de inteligencia | Entradas | Salidas |
 |---|---|---|---|---|---|
 | **C-01** | Orquestador de diálogo | `main.py:_procesar`, `_flujo_cuestionario`, `_flujo_general`, `_cierre_general`, `_finalizar` | Híbrida (coordina reglas y LLM) | Consulta, sesión, usuario, historial | Respuesta estructurada |
-| **C-02** | Comprensión simbólica / detección de dominio | `ai/cuestionario.py:detectar_dominio`, `_similitud` | Simbólica + estadística léxica | Texto libre | Clave de dominio o `None` |
+| **C-02** | Comprensión simbólica / detección de dominio | `ai/cuestionario.py:detectar_dominio`, `_similitud_ejemplos` | Simbólica + estadística léxica | Texto libre | Clave de dominio o `None` |
 | **C-03** | Motor de inferencia del cuestionario | `ai/cuestionario.py:proxima_pregunta`, `registrar_respuesta`, `es_suficiente`, `progreso` | Determinista (máquina de estados) | Estado de la sesión y KB | Siguiente pregunta o cierre |
 | **C-04** | Motor de alarmas | `ai/cuestionario.py:hay_alarma` | Simbólica (reglas) | Motivo y respuestas | Booleano de emergencia |
 | **C-05** | Base de conocimiento curada y aprendida | `storage/schema.sql`, `storage/conocimiento.py`, `storage/dominios_aprendidos.py`; `knowledge/*.json` como semilla | Conocimiento declarativo | — | Dominios, preguntas, señales, pruebas |
 | **C-06** | Memoria operativa | `storage/sesiones.py`, `storage/memoria.py` | Persistencia | Sesión, usuario, paciente | Estado, historial, resúmenes |
-| **C-07** | Memoria vectorizada | `ai/embeddings.py`, `storage/memoria.py` | Estadística (similitud coseno) | Texto de resumen o consulta | Vector y ranking de recuerdos |
-| **C-08** | Capa generativa | `ai/gemini.py`, `ai/openai_compatible.py`, `ai/proveedores.py`, `guia.md` | Generativa (LLM) | Ficha clínica o consulta + historial | JSON `RespuestaOrientacion` |
+| **C-07** | Memoria vectorizada (opcional) | `ai/embeddings.py`, `storage/memoria.py` | Estadística opcional (Gemini) | Texto de resumen o consulta | Vector y ranking; no se consume en la ficha actual |
+| **C-08** | Capa generativa (OpenCode) | `ai/openai_compatible.py`, `ai/proveedores.py`, `guia.md`; `ai/gemini.py` queda como legado/fallback | Generativa (LLM) | Ficha clínica o consulta + historial | JSON `RespuestaOrientacion` |
 | **C-09** | Guardrails, alcance y validación | `ai/schemas.py`, `ai/comun.py:validar_respuesta`, `ai/alcance.py`, `ai/guard.py` | Simbólica (validación y seguridad) | JSON del modelo y texto del usuario | Respuesta corregida, segura y dentro de alcance |
 | **C-10** | Adaptador de integración PHP | `tools/php_client.py` | Integración (solo GET) | Endpoint y headers | JSON de PHP o `None` |
 | **C-11** | Herramientas de solo lectura | `tools/clinica.py:TOOLS` | Tool calling | Argumentos de la herramienta | Datos clínicos o directorio |
@@ -178,14 +226,14 @@ flowchart LR
 
 | Mecanismo | Implementación | Qué aporta | Límite de diseño |
 |---|---|---|---|
-| **Clasificación simbólica** | Coincidencia normalizada de palabras clave y similitud Jaccard ≥ 0,6 con ejemplos aprendidos. | Clasifica el motivo en un dominio sin depender del LLM; es reproducible. | Si la frase no comparte tokens ni palabras clave, cae al flujo general. |
+| **Clasificación simbólica** | Coincidencia normalizada de palabras clave y similitud Jaccard ≥ 0,6 con ejemplos, evaluada por cláusula para respetar la negación. | Clasifica el motivo en un dominio sin depender del LLM; es reproducible. | Si la frase no comparte tokens ni palabras clave, cae al flujo general. |
 | **Aprendizaje incremental** | `aprender_ejemplo` y `aprender_palabras` escriben en SQLite para uso explícito; `POST /conocimiento` crea propuestas revisables. Al cerrar el flujo general, `ai/dominios.py` puede crear un dominio completo y `storage/dominios_aprendidos.py` lo publica; `POST /dominios/{clave}/revertir` lo desactiva. | MIDI mejora el reconocimiento con el uso real, sin reentrenar el modelo. | Las propuestas requieren aprobación; el dominio aprendido se puede revertir y `aprendido.json` es solo semilla de migración. |
 | **Máquina de estados** | `nueva_sesion`, `proxima_pregunta`, `registrar_respuesta`, `es_suficiente`, `progreso`. | Garantiza 3–5 preguntas, evita repetir y permite mostrar progreso. | Las preguntas son finitas y curadas por dominio. |
 | **Razonamiento por reglas** | `hay_alarma`, `especialidad_candidata`, `resumen_contexto`, `construir_ficha`. | Aplica criterios clínicos explícitos y auditables. | No sustituye el juicio médico. |
 | **Recuperación de contexto** | `_resolver_paciente`, `_cargar_contexto`, `php_client`. | Personaliza la orientación con controles y patologías reales. | Solo lectura; depende de la disponibilidad de PHP. |
-| **Memoria semántica** | `embeddings.embed`, `memoria.buscar_similares`, similitud coseno. | Permite recuperar resúmenes parecidos por significado. | La recuperación automática en la ficha está disponible como capacidad, pero el flujo actual prioriza la memoria exacta por usuario/paciente. |
+| **Memoria semántica (opcional)** | `embeddings.embed` con Gemini, `memoria.buscar_similares`, similitud coseno. | Permite búsqueda semántica por significado. | No se usa en la ficha actual: el flujo prioriza la memoria exacta por usuario/paciente. Gemini no es el LLM. |
 | **Generación controlada** | Prompt `guia.md` + catálogo real + esquema Pydantic + `validar_respuesta`. | Redacta una orientación natural sin inventar especialidades. | El modelo no decide el botón ni la ruta; eso lo hace FastAPI. |
-| **Cadena de respaldo** | `ProveedorFallback` y modelos de respaldo. | Mantiene el servicio ante 503, 429 o timeout. | No garantiza disponibilidad si todos los proveedores fallan. |
+| **Cadena de respaldo (opcional)** | `ProveedorFallback` y modelos de respaldo. | Mantiene el servicio ante 503, 429 o timeout. | El despliegue actual usa OpenCode sin fallback configurado. |
 
 ## 2.6 Flujo de datos de una consulta
 
@@ -251,7 +299,7 @@ sequenceDiagram
     participant KB as KB SQLite
     participant SQL as SQLite MIDI
     participant CLI as php_client
-    participant LLM as Proveedor IA
+    participant LLM as OpenCode (LLM actual)
 
     U->>PHP: POST Chat/preguntar
     PHP->>API: POST /orientar + peticion_id + headers
@@ -298,7 +346,7 @@ sequenceDiagram
     participant PHP as PHP
     participant API as FastAPI
     participant ORQ as Orquestador
-    participant LLM as Proveedor IA
+    participant LLM as OpenCode (LLM actual)
     participant KB as KB SQLite
     participant SQL as SQLite MIDI
 
@@ -331,7 +379,7 @@ sequenceDiagram
     participant U as Usuario
     participant API as FastAPI
     participant ORQ as Orquestador
-    participant LLM as Proveedor IA
+    participant LLM as OpenCode (LLM actual)
     participant PHP as ControllerPacientes
 
     U->>API: "registrar un paciente"
@@ -359,7 +407,7 @@ sequenceDiagram
 | **DA-02** | Inyectar el catálogo real en el prompt y validarlo después. | Evita sugerir especialidades inexistentes. | Si el catálogo no está disponible, el prompt pide `derivar`; si el modelo sugiere una especialidad inexistente, se degrada a `catalogo`. |
 | **DA-03** | No escribir en MariaDB. | MIDI es un componente de orientación, no el sistema de registro clínico. | Toda escritura clínica queda en PHP. |
 | **DA-04** | Persistir KB, sesiones, consulta/turno, evidencia, memoria y auditoría en SQLite. | Aísla al componente y evita acoplamiento con la base clínica. | Requiere respaldo y retención propios. |
-| **DA-05** | Usar una cadena de proveedores. | Un pico de demanda o cuota no debe tumbar la demo. | Aumenta la complejidad de configuración y logs. |
+| **DA-05** | Usar OpenCode como proveedor actual, con fallback opcional. | Un pico de demanda o cuota no debe tumbar la demo; el fallback se configura si se necesita. | Si no se configura fallback, una caída de OpenCode degrada la respuesta. |
 | **DA-06** | Validar la salida con Pydantic y reglas de catálogo. | El modelo puede alucinar o devolver JSON inválido. | Se devuelve una respuesta controlada en lugar de un error. |
 | **DA-07** | Decidir el botón de acción en FastAPI, no en el modelo. | Evita rutas inventadas o acciones no autorizadas. | El botón va directo a `/Citas/citas`; no preselecciona especialidad porque el PHP no lee `?especialidad=`. |
 | **DA-08** | Mantener herramientas de solo lectura. | Reduce el riesgo de acciones clínicas no autorizadas. | El alta de paciente se confirma en PHP (`ControllerPacientes::guardarDesdeChatbot`) y la cita se gestiona en el módulo existente. |
@@ -372,7 +420,7 @@ sequenceDiagram
 |---|---|---|
 | **RNF-01** | Seguridad de acceso | `X-API-Key` con comparación en tiempo constante; identidad por headers del proxy. |
 | **RNF-02** | Privacidad | MIDI no escribe en la base clínica; la auditoría es local y debe tener retención controlada. |
-| **RNF-03** | Disponibilidad | Cadena de proveedores, timeouts y respuestas de respaldo. |
+| **RNF-03** | Disponibilidad | OpenCode con timeouts y fallback opcional. |
 | **RNF-04** | Rendimiento | Caché de catálogo de 10 minutos, embeddings en segundo plano y límite de historial. |
 | **RNF-05** | Trazabilidad | Auditoría append-only con modelo, latencia, dominio y respuesta. |
 | **RNF-06** | Consistencia del contrato | Esquema `RespuestaOrientacion` y validación defensiva. |
@@ -386,10 +434,10 @@ sequenceDiagram
 | Diagnóstico | Prohibido por prompt y por diseño. | MIDI orienta y deriva; no diagnostica ni receta. |
 | Escritura clínica | No existe desde FastAPI. | El alta de paciente se confirma en PHP (`ControllerPacientes::guardarDesdeChatbot`); la cita se gestiona en el módulo existente. |
 | Disponibilidad de citas | No se consulta dentro del chat. | El botón abre `/Citas/citas`; no reserva ni preselecciona. |
-| Memoria vectorizada | Se calcula y se expone por `/memoria/similares`. | La ficha admite `recuerdos`, pero el flujo actual usa la memoria exacta por usuario/paciente. |
+| Memoria vectorizada (opcional) | Se escribe en segundo plano con Gemini y se expone por `/memoria/similares`; la ficha no la consume. | `GEMINI_API_KEY` sigue siendo obligatoria en `Settings`; el LLM actual es OpenCode. |
 | Aprendizaje | Guarda ejemplos y palabras clave como propuestas y puede crear dominios completos al cerrar el flujo general, incluso desde un mensaje que ya trae las preguntas. | No reentrena el modelo; mejora la clasificación simbólica y el dominio aprendido se puede revertir. |
 | Respuesta vacía `{}` | Se reintenta con una instrucción correctiva y luego se prueba el siguiente modelo/proveedor. | Evita el mensaje genérico de fallo cuando el modelo devuelve un objeto vacío. |
-| Dependencia externa | PHP y proveedores de IA. | Si fallan, hay respuestas de respaldo, pero se degrada la orientación. |
+| Dependencia externa | PHP y OpenCode. Gemini queda solo para embeddings opcionales y sigue exigiendo `GEMINI_API_KEY` en `Settings`. | Si OpenCode falla, se degrada la orientación; no hay fallback configurado. |
 | Auditoría | Append-only local. | Falta definir política formal de retención y borrado. |
 | Seguridad de alcance | `guard.detectar_ataque()` y `guard.sanitizar_respuesta()`; `ai/alcance.py` y `guard.detectar_benigno()` para temas benignos. | La defensa debe explicar la diferencia entre ataque (`fuera_de_alcance`) y tema benigno (`aclaracion`). |
 
@@ -427,7 +475,6 @@ package "3 · NÚCLEO INTELIGENTE MIDI" {
   [C-04\nMotor de alarmas] as ALR
   database "C-05\nKB curada" as KB
   database "C-06\nMemoria operativa" as MEM
-  [C-07\nMemoria vectorizada] as VEC
   [C-08\nCapa generativa] as LLM
   [C-09\nGuardrails] as GRD
   [C-12\nAuditoría] as AUD
@@ -442,8 +489,7 @@ package "4 · INTEGRACIÓN" {
 package "5 · SISTEMAS EXTERNOS" {
   [CEMJR PHP\nControllerApi] as PHP
   database "MariaDB" as DB
-  [Proveedores IA] as IA
-  [Gemini Embeddings] as EMB
+  [OpenCode LLM actual] as IA
 }
 
 UI --> PROXY
@@ -462,9 +508,7 @@ CLI --> CACHE
 CLI --> PHP : GET /Api
 PHP --> DB
 ORQ --> MEM
-ORQ --> VEC
-VEC --> EMB
-VEC --> MEM
+ORQ --> MEM
 ORQ --> LLM : ficha
 LLM --> IA
 LLM --> GRD : JSON
@@ -495,7 +539,6 @@ left to right direction
 [C-04 Motor de alarmas] as ALR
 database "C-05 KB curada" as KB
 [C-06 Memoria operativa] as MEM
-[C-07 Memoria vectorizada] as VEC
 [C-08 Capa generativa] as LLM
 [C-09 Guardrails] as GRD
 [C-12 Auditoría] as AUD
@@ -518,7 +561,6 @@ KB --> DM
 KB --> ALR
 KB --> FICHA
 MEM --> FICHA : contexto
-VEC --> FICHA : recuerdos
 FICHA --> LLM
 LLM --> GRD : JSON
 GRD --> OUT : válido
@@ -637,9 +679,9 @@ flowchart LR
     subgraph VPS["VPS"]
         AP["Apache + PHP<br/>CEMJR"]
         FA["FastAPI + uvicorn<br/>127.0.0.1:8000"]
-        DB[("SQLite<br/>storage/midi.db")]
+        DB[("SQLite MIDI<br/>storage/midi.db")]
     end
-    LLM["Proveedor IA<br/>Gemini / OpenCode"]
+    LLM["OpenCode<br/>LLM actual"]
 
     AP -->|"POST /orientar"| FA
     FA -->|"GET /Api/..."| AP
@@ -647,7 +689,7 @@ flowchart LR
     FA -->|"HTTPS"| LLM
 ```
 
-> El gestor de proceso (Supervisor/systemd) no es un nodo de arquitectura; se documenta en `docs/06` y `docs/10`.
+> OpenCode es el LLM actual. SQLite es la persistencia interna de MIDI, no un sistema aparte. El gestor de proceso no es un nodo de arquitectura; se documenta en `docs/06` y `docs/10`.
 
 ### 2.14.5 Zoom ER de las tablas de aprendizaje
 

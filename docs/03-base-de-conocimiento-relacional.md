@@ -740,12 +740,21 @@ ORDER BY ejemplos DESC;
 
 ## 3.18 Apéndice: fuente PlantUML del modelo curado
 
+> **Nota de layout:** el modelo se separó en tres vistas para evitar cruces: vocabulario, salidas clínicas y versiones de KB. `dominio` se repite en las dos primeras porque es el centro del modelo; así cada diagrama queda limpio. Se usa `linetype polyline`, `left to right direction` y `layout smetana`.
+
+### 3.18.1 Dominio y vocabulario
+
 ```plantuml
-@startuml Modelo_KB_MIDI
+@startuml Modelo_KB_Vocabulario
+!pragma layout smetana
+scale max 1920 width
 skinparam shadowing false
 skinparam defaultFontName Arial
 hide circle
-skinparam linetype ortho
+skinparam linetype polyline
+skinparam nodesep 35
+skinparam ranksep 55
+left to right direction
 
 entity "dominio" as DOMINIO {
   * id : INTEGER <<PK>>
@@ -811,6 +820,42 @@ entity "dominio_especialidad" as DOMESP {
   creado_en : TEXT
 }
 
+DOMINIO ||--o{ PALABRA
+DOMINIO ||--o{ SENAL
+DOMINIO ||--o{ PREGUNTA
+DOMINIO ||--o{ DOMESP
+
+@enduml
+```
+
+### 3.18.2 Dominio y salidas clínicas
+
+```plantuml
+@startuml Modelo_KB_Salidas
+!pragma layout smetana
+scale max 1920 width
+skinparam shadowing false
+skinparam defaultFontName Arial
+hide circle
+skinparam linetype polyline
+skinparam nodesep 35
+skinparam ranksep 55
+left to right direction
+
+entity "dominio" as DOMINIO {
+  * id : INTEGER <<PK>>
+  --
+  clave : TEXT <<UK>>
+  nombre : TEXT
+  min_preguntas : INTEGER
+  max_preguntas : INTEGER
+  activo : INTEGER
+  origen : TEXT
+  confianza : REAL
+  creado_en : TEXT
+  actualizado_en : TEXT
+}
+
 entity "dominio_prueba" as PRUEBA {
   * id : INTEGER <<PK>>
   --
@@ -860,6 +905,26 @@ entity "dominio_ejemplo" as EJEMPLO {
   creado_en : TEXT
 }
 
+DOMINIO ||--o{ PRUEBA
+DOMINIO ||--o{ ASOC
+DOMINIO ||--o{ DESC
+DOMINIO ||--o{ EJEMPLO
+
+@enduml
+```
+
+### 3.18.3 Versiones de la KB
+
+```plantuml
+@startuml Modelo_KB_Versiones
+!pragma layout smetana
+scale max 1920 width
+skinparam shadowing false
+skinparam defaultFontName Arial
+hide circle
+skinparam linetype polyline
+left to right direction
+
 entity "kb_version" as KBV {
   * id : INTEGER <<PK>>
   --
@@ -886,14 +951,6 @@ entity "kb_version_item" as KBVI {
   alias_de : INTEGER
 }
 
-DOMINIO ||--o{ PALABRA
-DOMINIO ||--o{ SENAL
-DOMINIO ||--o{ PREGUNTA
-DOMINIO ||--o{ DOMESP
-DOMINIO ||--o{ PRUEBA
-DOMINIO ||--o{ ASOC
-DOMINIO ||--o{ DESC
-DOMINIO ||--o{ EJEMPLO
 KBV ||--o{ KBVI
 
 @enduml
