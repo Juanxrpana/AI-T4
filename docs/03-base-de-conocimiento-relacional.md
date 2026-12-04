@@ -898,3 +898,72 @@ KBV ||--o{ KBVI
 
 @enduml
 ```
+
+## 3.19 Zoom ER: tablas de aprendizaje
+
+Este zoom muestra solo las tablas que intervienen cuando MIDI aprende un dominio nuevo. La definición del dominio sigue en `dominio` y sus tablas hijas; `dominio_aprendido` guarda la procedencia, no una copia JSON.
+
+```mermaid
+erDiagram
+    DOMINIO ||--o| DOMINIO_APRENDIDO : "audita"
+    CONSULTA ||--o{ DOMINIO_APRENDIDO : "origen"
+    EVIDENCIA_TURNO ||--o{ DOMINIO_APRENDIDO : "evidencia"
+
+    DOMINIO {
+        int id PK
+        string clave UK
+        string nombre
+        string origen
+        real confianza
+        int activo
+    }
+    DOMINIO_APRENDIDO {
+        int id PK
+        int dominio_id FK
+        int consulta_id FK
+        int evidencia_turno_id FK
+        string motivo
+        string especialidad
+        real confianza
+        string estado
+        string creada_en
+        string revertido_en
+        string revertido_por
+    }
+    CONFIG_APRENDIZAJE {
+        string clave PK
+        string valor
+        string actualizado_en
+    }
+    KB_VERSION {
+        int id PK
+        string descripcion
+        string autor
+        string hash UK
+        string normalizer_version
+        string snapshot_json
+        string creada_en
+        int activa
+    }
+```
+
+### Ciclo de vida del dominio
+
+```mermaid
+stateDiagram-v2
+    [*] --> Semilla: seed_kb
+    [*] --> Aprendido: dominio_aprendido
+    Semilla --> Activo: publicar_version
+    Aprendido --> Activo: publicar_version
+    Activo --> Activo: nueva kb_version
+    Activo --> Revertido: POST /dominios/{clave}/revertir
+    Revertido --> [*]
+```
+
+**Reglas:**
+
+- `dominio.origen` distingue `seed` de `aprendido`; `dominio.activo` es el borrado lógico.
+- `dominio_aprendido.estado` solo admite `activo` o `revertido`; no hay aprobación manual.
+- `config_aprendizaje` guarda `activo`, `min_preguntas`, `similitud_duplicado` y `max_por_conversacion`.
+- Revertir no borra filas: desactiva el dominio, marca la auditoría y publica una nueva `kb_version`.
+- La definición completa del dominio vive en `dominio`, `dominio_pregunta`, `dominio_palabra_clave`, `dominio_senal_alarma`, `dominio_especialidad`, `dominio_prueba`, `dominio_asociacion`, `dominio_descartar` y `dominio_ejemplo`.

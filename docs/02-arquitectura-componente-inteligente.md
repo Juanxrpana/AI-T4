@@ -51,13 +51,17 @@ flowchart LR
         MEM[("C-06<br/>Memoria<br/>SQLite")]
         VEC["C-07<br/>Memoria<br/>vectorizada"]
         AUD["C-12<br/>Auditoría"]
+        APRE["C-13<br/>Aprendizaje<br/>de dominios"]
         ORQ --> NLU
         ORQ --> DM
         ORQ --> ALR
         ORQ --> LLM
+        ORQ --> APRE
         NLU --> KB
         DM --> KB
         ALR --> KB
+        APRE --> KB
+        APRE --> MEM
         ORQ --> MEM
         ORQ --> VEC
         VEC --> MEM
@@ -96,7 +100,7 @@ flowchart LR
 
     class UI,PROXY,CLI,CACHE,TOOLS channel
     class EP,AUTH,IDENT,AUX api
-    class ORQ,NLU,DM,ALR,LLM,GRD core
+    class ORQ,NLU,DM,ALR,LLM,GRD,APRE core
     class KB,MEM,VEC,AUD data
     class PHP,DB,IA,EMB ext
 ```
@@ -128,6 +132,9 @@ flowchart LR
     VAL -->|"emergencia / datos / navegación"| OUT
     OUT --> AUD["C-12<br/>Auditoría"]
     OUT --> MEM["C-06<br/>Sesión y mensajes"]
+    ORQ --> APRE["C-13<br/>Aprendizaje de dominios"]
+    APRE -->|"dominio nuevo"| KB
+    APRE --> MEM
 
     classDef symbolic fill:#eef2ff,color:#1e1b4b,stroke:#4338ca,stroke-width:2px
     classDef determinist fill:#ede9fe,color:#2e1065,stroke:#6d28d9,stroke-width:2px
@@ -143,6 +150,7 @@ flowchart LR
     class LLM gen
     class VAL guard
     class ORQ core
+    class APRE core
     class IN,Q,FICHA,CTX,EMG,OUT,CAT io
 ```
 
@@ -162,6 +170,9 @@ flowchart LR
 | **C-10** | Adaptador de integración PHP | `tools/php_client.py` | Integración (solo GET) | Endpoint y headers | JSON de PHP o `None` |
 | **C-11** | Herramientas de solo lectura | `tools/clinica.py:TOOLS` | Tool calling | Argumentos de la herramienta | Datos clínicos o directorio |
 | **C-12** | Auditoría | `storage/auditoria.py` | Trazabilidad | Evento de consulta | Registro append-only |
+| **C-13** | Aprendizaje de dominios | `ai/dominios.py`, `storage/dominios_aprendidos.py` | Simbólica + generativa acotada | Cierre de entrevista general y bloque `dominio_aprendido` | Dominio, preguntas, palabras, señales y `kb_version` |
+
+> **C-14 (fuera del runtime):** `scripts/evaluar_componente.py` es un componente de verificación, no de ejecución. No se dibuja en la arquitectura de runtime; se documenta en `docs/12` y `docs/evaluacion/`.
 
 ## 2.5 ¿Dónde se evidencia la inteligencia?
 
@@ -198,25 +209,55 @@ flowchart LR
 
 > **Nota de seguridad:** antes del paso 5, `guard.detectar_ataque()` bloquea ataques y devuelve `fuera_de_alcance`. Después, `ai/alcance.py` clasifica temas benignos y `guard.detectar_benigno()` cubre formatos, código o traducción; ambos devuelven `aclaracion`. Al final, `guard.sanitizar_respuesta()` sanea la salida completa.
 
-## 2.7 Diagrama de secuencia complementario
+### 2.6.1 Lectura técnica paso a paso
+
+1. **Entrada y autenticación.** El navegador llama a `Chat/preguntar` en PHP. `ControllerChat` valida sesión y CSRF, arma `{consulta, session_id, peticion_id}` con un UUID v4 y envía `X-API-Key`, `X-Usuario-Id`, `X-Usuario-Rol` y `X-Usuario-Nombre` a `POST /orientar`. FastAPI compara la API key con `secrets.compare_digest`.
+
+2. **Idempotencia.** Si el `peticion_id` ya existe en `turno`, FastAPI devuelve `turno.respuesta_json` sin volver a llamar al LLM. Si el `peticion_id` pertenece a otra sesión, responde `409`.
+
+3. **Sesión, consulta y turno.** `sesiones.obtener_sesion` recupera `estado_json`; `obtener_o_crear_consulta` abre o reutiliza la consulta; `crear_turno` asigna `seq` y guarda el texto del usuario. Todo el estado del cuestionario viaja en `estado` (dominio, respuestas, pregunta pendiente, QA general, registro de paciente).
+
+4. **Tres capas antes del LLM.** `guard.detectar_ataque` bloquea inyección, extracción del prompt, cambio de rol, jailbreak y exfiltración. `alcance.clasificar` detecta saludos y temas benignos por categoría. `guard.detectar_benigno` cubre formatos, código, traducción y temas técnicos que `alcance` no clasifica. Un ataque devuelve `fuera_de_alcance`; un tema benigno, `aclaracion`.
+
+5. **Detección de dominio.** `cuestionario.detectar_candidatos` recorre la KB SQLite. Si una palabra clave canónica aparece en el texto, el score es 1,0. Si no, calcula similitud Jaccard entre cláusulas y ejemplos; el umbral es 0,60. La negación se evalúa por cláusula: «no me duele el pecho» no activa dolor torácico, pero «no tengo fiebre, me duele el pecho» sí. Los alias se resuelven por `valor_normalizado`.
+
+6. **Cuestionario determinista.** Si hay dominio, `nueva_sesion` crea el estado con el motivo. `_flujo_cuestionario` registra la respuesta pendiente, evalúa alarmas, intenta resolver al paciente por cédula, y decide: si `es_suficiente` o se alcanzó `max_preguntas`, llama a `_finalizar`; si no, `proxima_pregunta` devuelve la siguiente y se responde `aclaracion` con `progreso = preguntas_hechas / min_preguntas`.
+
+7. **Alarma primero.** `hay_alarma` busca señales del dominio con polaridad; una señal positiva devuelve `emergencia` sin más preguntas ni botón. Esto ocurre antes de identificar al paciente para no retrasar la derivación.
+
+8. **Flujo general y cierre.** Si no hay dominio, `_flujo_general` usa el LLM con el historial. Se cierra a las 5 preguntas, cuando el usuario escribe una orden de cierre («finalizaron las preguntas», «ya terminé», «cierra») o cuando el modelo concluye antes. En los tres casos se envía la directiva de cierre y se pide el bloque `dominio_aprendido`; el flujo general no pinta barra de progreso.
+
+9. **Aprendizaje gobernado.** `ai/dominios.construir_candidato` exige motivo clínico, 3 preguntas (reales o propuestas por el modelo), nombre válido, especialidad médica, palabras clave y que la cobertura no supere 0,65 respecto de un dominio existente. Si pasa, `storage/dominios_aprendidos.registrar` inserta el dominio y sus tablas hijas en una transacción, y `publicar` crea una `kb_version` con hash. Si no pasa, el log registra `Dominio no aprendido (session=...): <motivo>`.
+
+10. **Llamada al LLM y validación.** El proveedor recibe `guia.md`, el catálogo real, el historial y la ficha. La respuesta se pide en JSON mode. Si llega vacía o `{}`, se reintenta con una instrucción correctiva; si sigue inválida, se prueba el siguiente modelo o proveedor. `validar_respuesta` corrige el esquema, vacía `observacion`, normaliza `fuera_de_alcance` y comprueba que la especialidad exista en el catálogo.
+
+11. **Acción y confianza.** FastAPI —no el modelo— construye `accion_sugerida`: para orientación, «Agendar cita» con ruta directa `/Citas/citas`; para catálogo, «Ver catálogo completo». `ai/confianza.py` calcula seis componentes y decide revisión; la muestra dorada del 5 % fuerza revisión por `turno_id`.
+
+12. **Persistencia y respuesta.** Una sola `unidad_de_trabajo` guarda estado, mensaje, evidencia, validación (si aplica), cierre de consulta y `auditoria_outbox`. El relay mueve el outbox a `auditoria` con `INSERT OR IGNORE`. La respuesta incluye `consulta_id`, `turno_id`, `mensaje_id`, `peticion_id` y el JSON `RespuestaOrientacion`.
+
+13. **Fallo controlado.** Si la unidad de trabajo falla, se revierte y se devuelve `503` reintentable con el mismo `peticion_id`. Si el proveedor falla, se usa la cadena de respaldo; si todos fallan, se devuelve una respuesta de derivación y se registra el error.
+
+## 2.7 Diagramas de secuencia
+
+### 2.7.1 Orientación clínica
 
 ```mermaid
 sequenceDiagram
     autonumber
-    participant UI as Navegador (chat)
+    participant U as Usuario
     participant PHP as ControllerChat (PHP)
     participant API as FastAPI /orientar
     participant ORQ as Orquestador MIDI
-    participant KB as KB curada
+    participant KB as KB SQLite
     participant SQL as SQLite MIDI
     participant CLI as php_client
     participant LLM as Proveedor IA
 
-    UI->>PHP: POST Chat/preguntar
-    PHP->>API: POST /orientar + X-API-Key + X-Usuario-*
-    API->>API: verificar_api_key
-    API->>SQL: obtener sesión e historial
-    API->>SQL: agregar mensaje del usuario
+    U->>PHP: POST Chat/preguntar
+    PHP->>API: POST /orientar + peticion_id + headers
+    API->>API: verificar_api_key + idempotencia
+    API->>SQL: sesión, consulta, turno, historial
+    API->>API: guard.detectar_ataque / alcance / benigno
     API->>ORQ: _procesar(consulta, historial, estado, usuario)
 
     ORQ->>KB: detectar_dominio(consulta)
@@ -231,7 +272,7 @@ sequenceDiagram
             CLI-->>ORQ: contexto clínico
             ORQ->>KB: siguiente pregunta
             alt Información insuficiente
-                ORQ-->>API: respuesta aclaracion + progreso
+                ORQ-->>API: aclaracion + progreso
             else Información suficiente
                 ORQ->>LLM: ficha clínica + catálogo
                 LLM-->>ORQ: JSON RespuestaOrientacion
@@ -242,11 +283,73 @@ sequenceDiagram
         LLM-->>ORQ: JSON RespuestaOrientacion
     end
 
-    ORQ->>ORQ: validar catálogo / acción sugerida
+    ORQ->>ORQ: validar catálogo + acción /Citas/citas
     API->>SQL: UoW: estado + mensaje + evidencia + validación + outbox
     API-->>PHP: JSON RespuestaOrientacion
-    PHP-->>UI: render del chat y botón de acción
+    PHP-->>U: render del chat y botón
 ```
+
+### 2.7.2 Aprendizaje de dominio
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Usuario
+    participant PHP as PHP
+    participant API as FastAPI
+    participant ORQ as Orquestador
+    participant LLM as Proveedor IA
+    participant KB as KB SQLite
+    participant SQL as SQLite MIDI
+
+    U->>PHP: síntoma sin dominio
+    PHP->>API: POST /orientar + peticion_id
+    API->>ORQ: _flujo_general
+    ORQ->>LLM: consulta + historial
+    LLM-->>ORQ: aclaracion / orientacion
+    alt Cierre: 5 preguntas, orden de cierre o conclusión temprana
+        ORQ->>LLM: directiva de cierre + dominio_aprendido
+        LLM-->>ORQ: bloque dominio_aprendido
+        ORQ->>ORQ: construir_candidato (filtros + dedupe 0.65)
+        alt Pasa los filtros
+            ORQ->>KB: registrar dominio + preguntas + palabras + señales
+            ORQ->>KB: publicar kb_version
+            ORQ->>SQL: dominio_aprendido (auditoría)
+        else Rechazado
+            ORQ->>ORQ: log "Dominio no aprendido: motivo"
+        end
+    end
+    API-->>PHP: respuesta
+    PHP-->>U: orientación o pregunta
+```
+
+### 2.7.3 Registro de paciente
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as Usuario
+    participant API as FastAPI
+    participant ORQ as Orquestador
+    participant LLM as Proveedor IA
+    participant PHP as ControllerPacientes
+
+    U->>API: "registrar un paciente"
+    API->>ORQ: _pide_registro = true
+    ORQ->>LLM: consulta + historial
+    LLM-->>ORQ: aclaracion (siguiente dato)
+    ORQ->>ORQ: sin acción clínica, progreso 0
+    API-->>U: pregunta por el dato
+    U->>API: datos del paciente
+    ORQ->>LLM: datos + historial
+    LLM-->>ORQ: registro_paciente + paciente_borrador
+    API-->>U: borrador + botón "Registrar paciente"
+    U->>PHP: clic Registrar paciente
+    PHP->>PHP: guardarDesdeChatbot (sesión + CSRF)
+    PHP-->>U: paciente creado
+```
+
+> MIDI no escribe en la base clínica. El borrador se confirma en PHP con `ControllerPacientes::guardarDesdeChatbot`.
 
 ## 2.8 Decisiones de arquitectura
 
@@ -258,8 +361,10 @@ sequenceDiagram
 | **DA-04** | Persistir KB, sesiones, consulta/turno, evidencia, memoria y auditoría en SQLite. | Aísla al componente y evita acoplamiento con la base clínica. | Requiere respaldo y retención propios. |
 | **DA-05** | Usar una cadena de proveedores. | Un pico de demanda o cuota no debe tumbar la demo. | Aumenta la complejidad de configuración y logs. |
 | **DA-06** | Validar la salida con Pydantic y reglas de catálogo. | El modelo puede alucinar o devolver JSON inválido. | Se devuelve una respuesta controlada en lugar de un error. |
-| **DA-07** | Decidir el botón de acción en FastAPI, no en el modelo. | Evita rutas inventadas o acciones no autorizadas. | El botón solo aparece con especialidad válida. |
+| **DA-07** | Decidir el botón de acción en FastAPI, no en el modelo. | Evita rutas inventadas o acciones no autorizadas. | El botón va directo a `/Citas/citas`; no preselecciona especialidad porque el PHP no lee `?especialidad=`. |
 | **DA-08** | Mantener herramientas de solo lectura. | Reduce el riesgo de acciones clínicas no autorizadas. | El alta de paciente se confirma en PHP (`ControllerPacientes::guardarDesdeChatbot`) y la cita se gestiona en el módulo existente. |
+| **DA-09** | Aprendizaje gobernado de dominios. | El LLM propone, pero las reglas deciden: filtros, deduplicación 0,65, auditoría y reversión. | El conocimiento crece sin reentrenar y se puede revertir. |
+| **DA-10** | Rutas directas a módulos. | El frontend histórico no lee `?especialidad=`; una URL con query rompía la redirección. | El botón de cita va a `/Citas/citas`, sin parámetros. |
 
 ## 2.9 Requisitos no funcionales asociados
 
@@ -280,9 +385,10 @@ sequenceDiagram
 |---|---|---|
 | Diagnóstico | Prohibido por prompt y por diseño. | MIDI orienta y deriva; no diagnostica ni receta. |
 | Escritura clínica | No existe desde FastAPI. | El alta de paciente se confirma en PHP (`ControllerPacientes::guardarDesdeChatbot`); la cita se gestiona en el módulo existente. |
-| Disponibilidad de citas | No se consulta dentro del chat. | El botón abre el módulo; no reserva. |
+| Disponibilidad de citas | No se consulta dentro del chat. | El botón abre `/Citas/citas`; no reserva ni preselecciona. |
 | Memoria vectorizada | Se calcula y se expone por `/memoria/similares`. | La ficha admite `recuerdos`, pero el flujo actual usa la memoria exacta por usuario/paciente. |
-| Aprendizaje | Guarda ejemplos y palabras clave como propuestas y puede crear dominios completos al cerrar el flujo general. | No reentrena el modelo; mejora la clasificación simbólica y el dominio aprendido se puede revertir. |
+| Aprendizaje | Guarda ejemplos y palabras clave como propuestas y puede crear dominios completos al cerrar el flujo general, incluso desde un mensaje que ya trae las preguntas. | No reentrena el modelo; mejora la clasificación simbólica y el dominio aprendido se puede revertir. |
+| Respuesta vacía `{}` | Se reintenta con una instrucción correctiva y luego se prueba el siguiente modelo/proveedor. | Evita el mensaje genérico de fallo cuando el modelo devuelve un objeto vacío. |
 | Dependencia externa | PHP y proveedores de IA. | Si fallan, hay respuestas de respaldo, pero se degrada la orientación. |
 | Auditoría | Append-only local. | Falta definir política formal de retención y borrado. |
 | Seguridad de alcance | `guard.detectar_ataque()` y `guard.sanitizar_respuesta()`; `ai/alcance.py` y `guard.detectar_benigno()` para temas benignos. | La defensa debe explicar la diferencia entre ataque (`fuera_de_alcance`) y tema benigno (`aclaracion`). |
@@ -393,6 +499,7 @@ database "C-05 KB curada" as KB
 [C-08 Capa generativa] as LLM
 [C-09 Guardrails] as GRD
 [C-12 Auditoría] as AUD
+[C-13 Aprendizaje de dominios] as APRE
 [Pregunta al usuario] as Q
 [Ficha clínica] as FICHA
 [Respuesta de emergencia] as EMG
@@ -419,6 +526,129 @@ GRD --> CAT : especialidad inválida
 CAT --> OUT
 OUT --> AUD
 OUT --> MEM
+ORQ --> APRE
+APRE --> KB
+APRE --> MEM
 
 @enduml
 ```
+
+## 2.14 Diagramas de actividad, despliegue y zoom ER
+
+### 2.14.1 Actividad: cuestionario guiado
+
+Carriles: Usuario, Sistema PHP y MIDI. La persistencia va como acción de MIDI, no como carril.
+
+```mermaid
+flowchart LR
+    subgraph U["Usuario"]
+        U1["Escribe motivo"]
+        U2["Responde pregunta"]
+        U3["Recibe orientación"]
+    end
+    subgraph P["Sistema PHP"]
+        P1["Proxy /orientar"]
+        P2["Render + botón"]
+    end
+    subgraph M["MIDI"]
+        M0{"¿Dominio activo?"}
+        M1["Detectar dominio"]
+        M2{"¿Señal de alarma?"}
+        M3["Siguiente pregunta"]
+        M4{"¿Información suficiente?"}
+        M5["Redactar orientación"]
+        M6["Guardar turno"]
+    end
+
+    U1 --> P1 --> M0
+    M0 -->|"no"| M1 --> M2
+    M2 -->|"sí"| M5
+    M2 -->|"no"| M3 --> P2 --> U2
+    U2 -->|"siguiente turno"| P1
+    M0 -->|"sí"| M4
+    M4 -->|"no"| M3
+    M4 -->|"sí"| M5 --> M6 --> P2 --> U3
+```
+
+### 2.14.2 Actividad: flujo general y aprendizaje
+
+```mermaid
+flowchart LR
+    subgraph U["Usuario"]
+        U1["Síntoma sin dominio"]
+        U2["Responde preguntas"]
+        U3["Ordena cerrar"]
+        U4["Recibe respuesta"]
+    end
+    subgraph P["Sistema PHP"]
+        P1["Proxy /orientar"]
+        P2["Render"]
+    end
+    subgraph M["MIDI"]
+        M1["Flujo general con LLM"]
+        M2{"¿Cierre?"}
+        M3["Directiva de cierre + bloque"]
+        M4{"¿Pasa filtros?"}
+        M5["Guardar en KB + publicar"]
+        M6["Registrar motivo del rechazo"]
+    end
+
+    U1 --> P1 --> M1 --> M2
+    M2 -->|"no"| P2 --> U2 --> P1
+    U3 --> P1 --> M2
+    M2 -->|"sí"| M3 --> M4
+    M4 -->|"sí"| M5 --> P2 --> U4
+    M4 -->|"no"| M6 --> P2
+```
+
+### 2.14.3 Actividad: registro de paciente
+
+```mermaid
+flowchart LR
+    subgraph U["Usuario"]
+        U1["Pide registrar paciente"]
+        U2["Dicta datos"]
+        U3["Confirma alta"]
+    end
+    subgraph P["Sistema PHP"]
+        P1["Proxy /orientar"]
+        P2["Render"]
+        P3["guardarDesdeChatbot"]
+    end
+    subgraph M["MIDI"]
+        M1["Modo registro"]
+        M2{"¿Datos completos?"}
+        M3["Pedir siguiente dato"]
+        M4["Borrador + botón"]
+    end
+
+    U1 --> P1 --> M1 --> M2
+    M2 -->|"no"| M3 --> P2 --> U2 --> P1
+    M2 -->|"sí"| M4 --> P2
+    P2 --> U3 --> P3
+```
+
+### 2.14.4 Despliegue
+
+Nodos: Apache/PHP, FastAPI y SQLite. El proveedor de IA es un servicio externo. No se modela el gestor de proceso ni el navegador.
+
+```mermaid
+flowchart LR
+    subgraph VPS["VPS"]
+        AP["Apache + PHP<br/>CEMJR"]
+        FA["FastAPI + uvicorn<br/>127.0.0.1:8000"]
+        DB[("SQLite<br/>storage/midi.db")]
+    end
+    LLM["Proveedor IA<br/>Gemini / OpenCode"]
+
+    AP -->|"POST /orientar"| FA
+    FA -->|"GET /Api/..."| AP
+    FA --> DB
+    FA -->|"HTTPS"| LLM
+```
+
+> El gestor de proceso (Supervisor/systemd) no es un nodo de arquitectura; se documenta en `docs/06` y `docs/10`.
+
+### 2.14.5 Zoom ER de las tablas de aprendizaje
+
+El detalle de `dominio_aprendido`, `config_aprendizaje` y el ciclo de vida del dominio está en [docs/03 §3.19](./03-base-de-conocimiento-relacional.md#319-zoom-er-tablas-de-aprendizaje).
