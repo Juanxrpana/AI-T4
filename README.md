@@ -20,6 +20,7 @@ Componente inteligente para microservicio chat IA para Clínica Jehova Rafa
 - [Dataset card de la KB](docs/12-dataset-kb.md)
 - [Evaluación del componente IA](docs/evaluacion/resultados.md)
 - [Preguntas del jurado IA](docs/13-preguntas-jurado-ia.md)
+- [Guion de demo de 5 minutos](docs/14-guion-demo-5-min.md)
 - [Seguridad del prompt](SEGURIDAD_PROMPT.md)
 - [Guía del asistente](guia.md)
 - [Diseño de revisión clínica y KB](design_draft.md)
