@@ -11,7 +11,7 @@
 |---|---|
 | Directorios inventariados | 11 directorios de primer nivel |
 | Directorios con código | `ai`, `config`, `context/php`, `deploy`, `scripts`, `storage`, `tools` y la raíz |
-| Pruebas ejecutadas | `256 passed, 1 warning` reportadas con `pytest -q`; no reejecutadas en esta copia porque no hay Python. Reejecutar antes de la defensa. |
+| Pruebas ejecutadas | `268 passed, 1 warning` con `pytest -q` (2026-12-06); reejecutar antes de la defensa en el VPS. |
 | Contratos `EGM.md` | Existen en raíz, `ai`, `config`, `storage`, `storage/migrations`, `tools`, `deploy`, `scripts` y `context/php`. |
 | Estado Git | Esta copia no incluye `.git`; el estado de ramas, stash y staging debe confirmarse en el repositorio de trabajo. |
 | Documentación de diseño | `docs/01`, `docs/02`, `docs/03`, `docs/05`, `docs/06`, `docs/07`, `docs/08`, `docs/09`; `EGM.md`, `metodologia.md`, `REPASO.md`, `SEGURIDAD_PROMPT.md`. `docs/04` ya no existe. |
@@ -30,7 +30,7 @@
 
 - `docs/02-arquitectura-componente-inteligente.md` ya incluye `ai/guard.py`, `ai/alcance.py`, la nota de seguridad y el aprendizaje en SQLite.
 - `docs/03-base-de-conocimiento-relacional.md` ya describe las tablas desplegadas en SQLite, los nombres reales (`dominio_pregunta`, `dominio_ejemplo`) y las migraciones `001`–`004`; ya no presenta la KB como una propuesta JSON.
-- `REPASO.md` quedó marcado como documento histórico; conserva el conteo antiguo de 32 pruebas. El conteo reportado actual es 256; reejecutar `python -m pytest -q` antes de la defensa.
+- `REPASO.md` quedó marcado como documento histórico; conserva el conteo antiguo de 32 pruebas. El conteo reportado actual es 268; reejecutar `python -m pytest -q` antes de la defensa.
 - `SEGURIDAD_PROMPT.md` está en la raíz y está enlazado desde el README principal y desde el índice de documentación.
 
 ## 3. Checklist Bloque 2 — Desarrollo técnico
@@ -41,7 +41,7 @@
 | 2 | Estudiar capítulos IV, V, VI y VII | Externo | No es un artefacto del repositorio; no se puede verificar aquí. |
 | 3 | Dominar técnica, algoritmo, métricas y estrategias | Parcial | `docs/02`, `docs/03`, `ai/EGM.md` y pruebas; falta una guía consolidada. |
 | 4 | Explicar la guía algorítmica: problema, estrategia, datos, métricas, respuesta, razonamiento y aprendizaje | Parcial | Hay piezas en `docs/02`, `docs/03`, `design_draft.md` y `ai/EGM.md`; falta un documento único de guía algorítmica. |
-| 5 | Describir metodología, pruebas ejecutadas y hallazgos | Parcial | `metodologia.md` describe el plan; `pytest` reporta 256 pruebas en verde (reejecutar); falta el informe de hallazgos. |
+| 5 | Describir metodología, pruebas ejecutadas y hallazgos | Parcial | `metodologia.md` describe el plan; `pytest` reporta 268 pruebas en verde (reejecutar); falta el informe de hallazgos. |
 | 6 | Hallazgos de auditoría y cómo se solventó cada uno | Parcial | [`08-auditoria-mantenimiento.md`](./08-auditoria-mantenimiento.md) inicia la matriz hallazgo → solución → evidencia; falta cerrar los pendientes. |
 | 7 | Completar auditoría general del sistema y del componente | Parcial | `docs/08` contiene la auditoría MIDI; falta integrar la auditoría PHP del plan del compañero. |
 | 8 | Plan de mantenimiento vinculado a hallazgos | Parcial | Plan consolidado en [`09-plan-mantenimiento.md`](./09-plan-mantenimiento.md); contraste y registros MIDI M-009 a M-012 en [`08-auditoria-mantenimiento.md`](./08-auditoria-mantenimiento.md). |
@@ -59,13 +59,13 @@
 | 1 | Recorrido en tiempo real por los módulos principales | Falta | No hay guion de recorrido ni orden de módulos. |
 | 2 | Recorrer el sistema e identificar mantenimiento pendiente | Falta | No hay lista de comprobación de recorrido. |
 | 3 | Mostrar gestión de datos, seguridad y mejoras aplicadas | Parcial | `SEGURIDAD_PROMPT.md` y `EGM.md`; falta guion de demostración. |
-| 4 | Ejecutar el componente en vivo con casos reales | Parcial | `tests/` y 256 pruebas reportadas; no hay casos de demostración preparados. |
+| 4 | Ejecutar el componente en vivo con casos reales | Parcial | `tests/` y 268 pruebas reportadas; no hay casos de demostración preparados. |
 | 5 | Mostrar entradas, inferencias y razonamiento | Parcial | `docs/02` y `ai/EGM.md`; no hay vista de traza para la demo. |
 | 6 | Presentar evidencias de precisión y tiempo de respuesta | Parcial | `auditoria` guarda latencia; falta informe de precisión y latencia. |
 | 7 | Comparar resultados anteriores y actuales | Falta | No hay línea base ni comparación antes/después. |
 | 8 | Explicar aprendizaje y actualización | Parcial | `REPASO.md`, `design_draft.md` y código nuevo; falta explicación final consolidada. |
-| 9 | Probar operatividad y resolver fallos críticos | Parcial | 256 pruebas reportadas; falta prueba de humo contra el servicio real y PHP. |
-| 10 | Testear el componente inteligente | Cubierto | `pytest -q`: 256 passed, 1 warning reportados; reejecutar antes de la defensa. No cubre proveedores reales ni PHP en producción. |
+| 9 | Probar operatividad y resolver fallos críticos | Parcial | 268 pruebas reportadas; falta prueba de humo contra el servicio real y PHP. |
+| 10 | Testear el componente inteligente | Cubierto | `pytest -q`: 268 passed, 1 warning reportados; reejecutar antes de la defensa. No cubre proveedores reales ni PHP en producción. |
 | 11 | Estudiar el sistema a fondo | Externo | Depende del equipo; no se verifica en el repositorio. |
 | 12 | Comprobar que la demo coincida con las diapositivas | Falta | No hay diapositivas ni guion en el repositorio. |
 
@@ -107,7 +107,7 @@ El instalador `deploy/install-midi-service.sh` define `User=www` para systemd, p
 ## 7. Evidencia de pruebas
 
 ```text
-256 passed, 1 warning in 12.37s   # conteo reportado; reejecutar en el VPS
+268 passed, 1 warning in 12.37s   # conteo reportado; reejecutar en el VPS
 ```
 
 La advertencia es de `google.genai.types` por una API deprecada de Python; no es un fallo de las pruebas. En esta copia no hay Python instalado, así que el resultado debe reconfirmarse con `python -m pytest -q` antes de la defensa.

@@ -418,7 +418,7 @@ sequenceDiagram
 
 | ID | Requisito | Cómo se atiende |
 |---|---|---|
-| **RNF-01** | Seguridad de acceso | `X-API-Key` con comparación en tiempo constante; identidad por headers del proxy. |
+| **RNF-01** | Seguridad de acceso | `X-API-Key` con comparación en tiempo constante; firma HMAC de identidad en endpoints privilegiados. |
 | **RNF-02** | Privacidad | MIDI no escribe en la base clínica; la auditoría es local y debe tener retención controlada. |
 | **RNF-03** | Disponibilidad | OpenCode con timeouts y fallback opcional. |
 | **RNF-04** | Rendimiento | Caché de catálogo de 10 minutos, embeddings en segundo plano y límite de historial. |
@@ -440,6 +440,7 @@ sequenceDiagram
 | Dependencia externa | PHP y OpenCode. Gemini queda solo para embeddings opcionales y sigue exigiendo `GEMINI_API_KEY` en `Settings`. | Si OpenCode falla, se degrada la orientación; no hay fallback configurado. |
 | Auditoría | Append-only local. | Falta definir política formal de retención y borrado. |
 | Seguridad de alcance | `guard.detectar_ataque()` y `guard.sanitizar_respuesta()`; `ai/alcance.py` y `guard.detectar_benigno()` para temas benignos. | La defensa debe explicar la diferencia entre ataque (`fuera_de_alcance`) y tema benigno (`aclaracion`). |
+| Identidad | `X-Usuario-*` firmados con HMAC-SHA256 en endpoints privilegiados; `/orientar` acepta headers sin firma mientras `REQUIERE_FIRMA_IDENTIDAD=false`. | La cola de validación y auditoría ya no confían en headers sin firmar. |
 
 ## 2.11 Guion breve para la diapositiva
 

@@ -31,6 +31,32 @@ function validarSesionYCsrf(): void
 	}
 }
 
+// Headers de identidad para FastAPI. Si IDENTITY_SECRET está definido, se
+// agrega una firma HMAC (H-03) para que el componente no confíe en headers
+// que cualquiera podría falsificar.
+function identidadHeadersIA(): array
+{
+	$id     = (string)($_SESSION['id_usuario'] ?? '');
+	$rol    = (string)($_SESSION['id_rol'] ?? '');
+	$nombre = trim(($_SESSION['nombre'] ?? '') . ' ' . ($_SESSION['apellido'] ?? ''));
+
+	$headers = [
+		'X-Usuario-Id: ' . $id,
+		'X-Usuario-Rol: ' . $rol,
+		'X-Usuario-Nombre: ' . $nombre,
+	];
+
+	$secreto = trim((string)($_ENV['IDENTITY_SECRET'] ?? ''));
+	if ($secreto !== '') {
+		$ts    = (string)time();
+		$firma = hash_hmac('sha256', $id . '|' . $rol . '|' . $ts, $secreto);
+		$headers[] = 'X-Usuario-Ts: ' . $ts;
+		$headers[] = 'X-Usuario-Firma: ' . $firma;
+	}
+
+	return $headers;
+}
+
 //procesa consultas del modal y las envía al componente IA.
 function preguntar()
 {
@@ -72,14 +98,12 @@ function preguntar()
 		'peticion_id' => uuidV4(),
 	], JSON_UNESCAPED_UNICODE);
 
-	// Los headers X-Usuario-* permiten al componente saber quién consulta.
-	$headersEnvio = [
-		'Content-Type: application/json',
-		'X-API-Key: ' . $apiKey,
-		'X-Usuario-Id: ' . ($_SESSION['id_usuario'] ?? ''),
-		'X-Usuario-Rol: ' . ($_SESSION['id_rol'] ?? ''),
-		'X-Usuario-Nombre: ' . trim(($_SESSION['nombre'] ?? '') . ' ' . ($_SESSION['apellido'] ?? '')),
-	];
+	// Los headers X-Usuario-* permiten al componente saber quién consulta;
+	// si hay IDENTITY_SECRET, van firmados con HMAC.
+	$headersEnvio = array_merge(
+		['Content-Type: application/json', 'X-API-Key: ' . $apiKey],
+		identidadHeadersIA()
+	);
 
 	$respuesta = enviarConsultaIA($url, $payload, $headersEnvio);
 
@@ -183,10 +207,7 @@ function borrarMemoria()
 
 	$base = preg_replace('#/orientar/?$#', '', $url);
 	$memoriaUrl = rtrim($base, '/') . '/memoria';
-	$headers = [
-		'X-API-Key: ' . $apiKey,
-		'X-Usuario-Id: ' . ($_SESSION['id_usuario'] ?? ''),
-	];
+	$headers = array_merge(['X-API-Key: ' . $apiKey], identidadHeadersIA());
 
 	if (function_exists('curl_init')) {
 		$ch = curl_init($memoriaUrl);

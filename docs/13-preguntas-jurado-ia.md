@@ -97,7 +97,7 @@ poblacional.
 ## 2.2 Pruebas, fallos y trazabilidad
 
 **¿Cuántas pruebas tienen?**
-La suite completa supera las 256 pruebas (`pytest -q`). Cubren detección,
+La suite completa supera las 268 pruebas (`pytest -q`). Cubren detección,
 negación, alarma, confianza, guard/alcance, JSON inválido, proveedor caído,
 registro, aprendizaje y rutas.
 

@@ -188,9 +188,7 @@ send() {
   curl -s -X POST http://127.0.0.1:8000/orientar \
     -H "Content-Type: application/json" \
     -H "X-API-Key: $KEY" \
-    -H "X-Usuario-Id: 1" \
-    -H "X-Usuario-Rol: admin" \
-    -H "X-Usuario-Nombre: Prueba" \
+    $(python3 scripts/firma_headers.py 1 admin) \
     -d "{\"consulta\":\"$1\",\"session_id\":\"$SESSION\",\"peticion_id\":\"$SESSION-$(date +%s%N)\"}" \
     | python3 -m json.tool
 }
@@ -395,3 +393,50 @@ Con la extensión **SQLite Viewer** o **SQLite** puedes abrir `storage/midi.db` 
 4. Si no aparece, buscar en el log `Dominio no aprendido (session=...): <motivo>`; ahí se ve si faltó el bloque, la especialidad, el nombre o si fue duplicado.
 5. Para demo, forzar con el script y reiniciar.
 6. Inspeccionar SQLite con `sqlite3` o con un snapshot en DB Browser.
+
+## 6. Identidad firmada PHP ↔ FastAPI (H-03/H-04)
+
+Los endpoints privilegiados ya no confían en `X-Usuario-Rol`:
+
+- `/validaciones` y `/propuestas`
+- `/auditoria`
+- `/dominios/aprendidos`
+- `/dominios/{clave}/revertir`
+
+Todos exigen **firma HMAC**. Sin firma responden `401`; con firma y rol no autorizado, `403`.
+
+### Configuración
+
+En el `.env` de FastAPI y en el `.env` de CEMJR debe existir el **mismo** valor:
+
+```ini
+IDENTITY_SECRET=una_cadena_larga_y_aleatoria
+```
+
+En FastAPI, opcionalmente:
+
+```ini
+REQUIERE_FIRMA_IDENTIDAD=true
+```
+
+Con `true`, también se exige firma en `/orientar`. `ControllerChat::identidadHeadersIA()` ya firma `/orientar` y `DELETE /memoria`.
+
+### Cómo se calcula
+
+```text
+X-Usuario-Firma = HMAC-SHA256(IDENTITY_SECRET, "id|rol|ts")
+```
+
+`X-Usuario-Ts` va en segundos Unix y la ventana válida es de 300 s.
+
+### Probar un endpoint privilegiado
+
+El helper `scripts/firma_headers.py` genera los headers con la firma vigente:
+
+```bash
+curl -s http://127.0.0.1:8000/auditoria \
+  -H "X-API-Key: $API_KEY" \
+  $(python3 scripts/firma_headers.py 10 10) | python3 -m json.tool
+```
+
+Si cambias `IDENTITY_SECRET` en un lado y no en el otro, el chat puede seguir funcionando con `REQUIERE_FIRMA_IDENTIDAD=false`, pero los endpoints privilegiados devolverán `401` o `503`.

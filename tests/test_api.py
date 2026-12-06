@@ -3,11 +3,32 @@
 No se llama a Gemini ni a PHP: se reemplaza el proveedor por dobles de prueba.
 """
 
+import hashlib
+import hmac
+import time
+
 from fastapi.testclient import TestClient
 
 import main
 
 API_KEY = "test-api-key"
+IDENTITY_SECRET = "test-identity-secret"
+
+
+def _firma_headers(usuario_id: str, rol: str) -> dict[str, str]:
+    ts = str(int(time.time()))
+    firma = hmac.new(
+        IDENTITY_SECRET.encode("utf-8"),
+        f"{usuario_id}|{rol}|{ts}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return {
+        "X-Usuario-Id": usuario_id,
+        "X-Usuario-Rol": rol,
+        "X-Usuario-Nombre": "Prueba",
+        "X-Usuario-Ts": ts,
+        "X-Usuario-Firma": firma,
+    }
 
 
 def _respuesta_ok():
@@ -316,6 +337,7 @@ def test_sesion_se_guarda_y_se_borra(monkeypatch):
 
 
 def test_auditoria_registra_y_lista(monkeypatch):
+    monkeypatch.setattr(main.settings, "IDENTITY_SECRET", IDENTITY_SECRET)
     with _cliente(monkeypatch) as c:
         c.post(
             "/orientar",
@@ -323,11 +345,25 @@ def test_auditoria_registra_y_lista(monkeypatch):
             headers={"X-API-Key": API_KEY, "X-Usuario-Id": "u-aud"},
         )
 
-        r = c.get("/auditoria?limite=10", headers={"X-API-Key": API_KEY})
+        r = c.get(
+            "/auditoria?limite=10",
+            headers={"X-API-Key": API_KEY, **_firma_headers("u-aud", "10")},
+        )
         assert r.status_code == 200
         filas = r.json()
         assert isinstance(filas, list)
         assert any(f["session_id"] == "aud-1" for f in filas)
+
+        # H-04: sin firma no se lista la auditoría.
+        r = c.get("/auditoria?limite=10", headers={"X-API-Key": API_KEY})
+        assert r.status_code == 401
+
+        # H-04: con firma válida pero rol no autorizado, tampoco.
+        r = c.get(
+            "/auditoria?limite=10",
+            headers={"X-API-Key": API_KEY, **_firma_headers("u-aud", "1")},
+        )
+        assert r.status_code == 403
 
 
 def test_conocimiento_aprende_y_lista(monkeypatch):

@@ -20,6 +20,7 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from ai.base import ProveedorIA
+from ai import traza
 from ai.comun import (
     construir_accion as _construir_accion_comun,
     limpiar_json as _limpiar_json_comun,
@@ -100,6 +101,7 @@ class ProveedorGemini(ProveedorIA):
         fn = next((t for t in TOOLS if t.__name__ == fc.name), None)
         if fn is None:
             return {"error": f"Tool '{fc.name}' no permitida"}
+        traza.registrar(fc.name)
         try:
             return await fn(**(dict(fc.args) if fc.args else {}))
         except Exception as e:
@@ -110,6 +112,7 @@ class ProveedorGemini(ProveedorIA):
         consulta: str,
         historial: list[dict] | None = None,
     ) -> dict:
+        traza.iniciar()
         # Reintento perezoso: si el arranque no pudo cargar el catálogo
         # (PHP estaba caído), se vuelve a intentar antes de construir el prompt.
         if not php_client.get_catalogo_cache_sincrono():

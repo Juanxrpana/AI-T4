@@ -334,7 +334,7 @@ Agregar a `guia.md`:
 Ejecutado con `python -m pytest -q`:
 
 ```text
-256 passed, 1 warning   # conteo reportado; reejecutar con python -m pytest -q
+268 passed, 1 warning   # conteo reportado; reejecutar con python -m pytest -q
 ```
 
 Pruebas nuevas:

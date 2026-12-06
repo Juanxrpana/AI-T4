@@ -283,7 +283,7 @@ BACKUP_ENV=0 RCLONE_REMOTE=midi-crypt:midi RCLONE_RETENTION_DAYS=190 \
   bash /www/wwwroot/AI-T4/scripts/backup_midi.sh >> /www/backup/midi/cron.log 2>&1
 ```
 
-`RCLONE_RETENTION_DAYS=190` deja unos seis meses de copias diarias en el remoto (el script borra lo anterior con `rclone delete --min-age`). Si se omite, el remoto crece sin límite.
+`RCLONE_RETENTION_DAYS=190` deja unos seis meses de copias diarias en el remoto. El borrado es acotado (H-08): solo elimina los patrones `midi-*.db.gz`, `project-*.tar.gz`, `config-*.tar.gz*`, `repo-*.bundle` y `checksums-*.sha256` de sus carpetas, así que puede compartir remoto con CEMJR (`cemjr_*`) sin borrar sus copias. Si se omite la variable, el remoto crece sin límite.
 
 **Paso 7. Restaurar desde el remoto**
 

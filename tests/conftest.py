@@ -18,6 +18,9 @@ os.environ["API_KEY_COMPARTIDA"] = "test-api-key"
 os.environ["MODELO_GEMINI"] = "gemini-test"
 os.environ["PHP_BASE_URL"] = "http://localhost/Sistema-del--CEM--JEHOVA-RAFA"
 os.environ["CORS_ORIGINS"] = ""
+# Los tests no firman identidad salvo que el propio test lo active.
+os.environ["REQUIERE_FIRMA_IDENTIDAD"] = "false"
+os.environ["IDENTITY_SECRET"] = "test-identity-secret"
 
 _ruta_db = os.path.join(tempfile.gettempdir(), "midi_test.db")
 if os.path.exists(_ruta_db):

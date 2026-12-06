@@ -1,6 +1,9 @@
 """Fase 3: contratos HTTP de la cola de validación."""
 
 import asyncio
+import hashlib
+import hmac
+import time
 
 from fastapi.testclient import TestClient
 
@@ -8,9 +11,12 @@ import main
 from storage import db, evidencia, sesiones
 
 API_KEY = "test-api-key"
+IDENTITY_SECRET = "test-identity-secret"
 
 
 def _cliente(monkeypatch):
+    monkeypatch.setattr(main.settings, "IDENTITY_SECRET", IDENTITY_SECRET)
+
     async def _precargar():
         return None
 
@@ -62,19 +68,25 @@ def _crear_caso(sid: str, peticion: str) -> int:
 
 
 def _headers(actor="rev-api", rol="10"):
+    ts = str(int(time.time()))
+    firma = hmac.new(
+        IDENTITY_SECRET.encode("utf-8"),
+        f"{actor}|{rol}|{ts}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
     return {
         "X-API-Key": API_KEY,
         "X-Usuario-Id": actor,
         "X-Usuario-Rol": rol,
+        "X-Usuario-Nombre": "Prueba",
+        "X-Usuario-Ts": ts,
+        "X-Usuario-Firma": firma,
     }
 
 
 def test_cola_exige_rol(monkeypatch):
     with _cliente(monkeypatch) as c:
-        r = c.get(
-            "/validaciones",
-            headers={"X-API-Key": API_KEY, "X-Usuario-Id": "x"},
-        )
+        r = c.get("/validaciones", headers=_headers(rol="1"))
         assert r.status_code == 403
 
 

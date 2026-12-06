@@ -236,9 +236,29 @@ if [ -n "$RCLONE_REMOTE" ] && command -v rclone >/dev/null 2>&1; then
   fi
 
   if [ -n "$RCLONE_RETENTION_DAYS" ]; then
-    rclone delete "$RCLONE_REMOTE" --min-age "${RCLONE_RETENTION_DAYS}d" \
-      || log "ADVERTENCIA: fallo la retencion remota"
-    log "Retencion remota aplicada: ${RCLONE_RETENTION_DAYS} dias"
+    # H-08: borrado acotado por carpeta y patron. Nunca se borra el prefijo
+    # remoto completo, para no tocar respaldos de otros sistemas que compartan
+    # el mismo remoto.
+    if [[ "$RCLONE_REMOTE" == *:?* ]]; then
+      borrar_remoto() {
+        local carpeta="$1" patron="$2"
+        if ! rclone delete "$RCLONE_REMOTE/$carpeta" --include "$patron" \
+             --min-age "${RCLONE_RETENTION_DAYS}d"; then
+          log "ADVERTENCIA: fallo la retencion remota en $carpeta"
+        fi
+      }
+      borrar_remoto "db"     "midi-*.db.gz"
+      borrar_remoto "files"  "project-*.tar.gz"
+      borrar_remoto "config" "config-*.tar.gz*"
+      borrar_remoto "git"    "repo-*.bundle"
+      if ! rclone delete "$RCLONE_REMOTE" --max-depth 1 \
+           --include "checksums-*.sha256" --min-age "${RCLONE_RETENTION_DAYS}d"; then
+        log "ADVERTENCIA: fallo la retencion remota de checksums"
+      fi
+      log "Retencion remota aplicada: ${RCLONE_RETENTION_DAYS} dias (solo artefactos MIDI)"
+    else
+      log "ADVERTENCIA: retencion remota omitida; RCLONE_REMOTE debe ser remoto:ruta/dedicada"
+    fi
   fi
 elif [ -n "$RCLONE_REMOTE" ]; then
   REMOTO_ESTADO="fallo"
@@ -256,7 +276,8 @@ gfs_copiar() {
            "$BACKUP_DIR/files/project-$STAMP.tar.gz" \
            "$BACKUP_DIR/git/repo-$STAMP.bundle" \
            "$BACKUP_DIR/config/config-$STAMP.tar.gz" \
-           "$BACKUP_DIR/config/config-$STAMP.tar.gz.gpg"; do
+           "$BACKUP_DIR/config/config-$STAMP.tar.gz.gpg" \
+           "$BACKUP_DIR/checksums-$STAMP.sha256"; do
     [ -f "$f" ] && ln -f "$f" "$destino/$(basename "$f")" 2>/dev/null || true
   done
 }

@@ -35,6 +35,12 @@ PHP_BASE_URL=http://cemjr.duckdns.org
 
 # Clave compartida con el PHP (debe ser IGUAL a API_KEY_IA del .env de CEMJR)
 API_KEY_COMPARTIDA=una_cadena_larga_y_aleatoria
+
+# Firma de identidad PHP -> FastAPI (H-03). Debe ser IGUAL en ambos .env.
+IDENTITY_SECRET=otra_cadena_larga_y_aleatoria
+# Opcional: exigir firma también en /orientar. Activar después de desplegar
+# IDENTITY_SECRET en ambos .env.
+REQUIERE_FIRMA_IDENTIDAD=true
 ```
 
 > `PHP_BASE_URL` se usa para que MIDI consulte `/Api/apiEspecialidades`,
@@ -99,6 +105,7 @@ En el `.env` del proyecto PHP:
 ```ini
 IA_API_URL=http://127.0.0.1:8000/orientar
 API_KEY_IA=una_cadena_larga_y_aleatoria   # igual a API_KEY_COMPARTIDA
+IDENTITY_SECRET=otra_cadena_larga_y_aleatoria  # igual a IDENTITY_SECRET de FastAPI
 ```
 
 Luego prueba el chat desde el sistema (botón flotante). Si falla, revisa:

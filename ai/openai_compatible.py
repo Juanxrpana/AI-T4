@@ -23,7 +23,7 @@ from openai import AsyncOpenAI, BadRequestError
 
 from ai.base import ProveedorIA
 from ai.schemas import RespuestaOrientacion
-from ai import comun
+from ai import comun, traza
 from tools import TOOLS
 import tools.php_client as php_client
 
@@ -195,6 +195,7 @@ class ProveedorOpenAICompatible(ProveedorIA):
         fn = next((t for t in TOOLS if t.__name__ == nombre), None)
         if fn is None:
             return {"error": f"Tool '{nombre}' no permitida"}
+        traza.registrar(nombre)
         try:
             return await fn(**args)
         except Exception as e:
@@ -469,6 +470,7 @@ class ProveedorOpenAICompatible(ProveedorIA):
         consulta: str,
         historial: list[dict] | None = None,
     ) -> dict:
+        traza.iniciar()
         if not php_client.get_catalogo_cache_sincrono():
             try:
                 await php_client.get_catalogo_especialidades()

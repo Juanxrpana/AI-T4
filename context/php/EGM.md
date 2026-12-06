@@ -45,7 +45,7 @@ El flujo principal es:
 ## Invariants
 
 - **API key compartida.** `API_KEY_IA` de PHP debe coincidir con `API_KEY_COMPARTIDA` de FastAPI.
-- **Identidad por headers.** `ControllerChat` reenvía `X-Usuario-Id`, `X-Usuario-Rol` y `X-Usuario-Nombre`; no hay token firmado entre PHP y FastAPI.
+- **Identidad firmada.** `ControllerChat` reenvía `X-Usuario-Id`, `X-Usuario-Rol`, `X-Usuario-Nombre`, `X-Usuario-Ts` y `X-Usuario-Firma` (HMAC-SHA256 de `id|rol|ts` con `IDENTITY_SECRET`). FastAPI verifica la firma; sin ella solo acepta mientras `REQUIERE_FIRMA_IDENTIDAD=false`.
 - **Pacientes con identidad.** `apiBuscarPaciente`, `apiControlesPaciente` y `apiPatologiasPaciente` exigen `X-Usuario-Id` y que el usuario sea personal del centro.
 - **Solo lectura.** Los endpoints de `ControllerApi` usados por MIDI son GET; no crean pacientes, citas ni facturas.
 - **CSRF en el chat.** `ControllerChat` valida sesión y CSRF antes de llamar a FastAPI.

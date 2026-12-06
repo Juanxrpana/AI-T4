@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import hmac
 import json
 import logging
 import re
@@ -20,7 +22,7 @@ import ai.evidencia as motor_evidencia
 import ai.alcance as alcance
 import ai.guard as guard
 import tools.php_client as php_client
-from ai import crear_proveedor
+from ai import crear_proveedor, traza
 from config import settings, ruta_citas, RUTAS_FRONTEND
 from storage import init_db
 from storage import auditoria, conocimiento, dominios_aprendidos, evidencia, memoria, propuestas, sesiones, validaciones
@@ -125,16 +127,78 @@ class RechazoIn(BaseModel):
 
 
 ROLES_VALIDACION = {"10", "superadmin", "super usuario", "admin"}
+ROLES_AUDITORIA = {"10", "superadmin", "super usuario"}
+ROLES_REGISTRO = {
+    rol.strip().lower()
+    for rol in (settings.ROLES_REGISTRO or "").split(",")
+    if rol.strip()
+}
+VENTANA_FIRMA_SEGUNDOS = 300
+
+
+def _identidad_firmada(request: Request) -> dict | None:
+    """Verifica la firma HMAC que envía PHP (H-03).
+
+    Devuelve None si no viene firma. Si viene y no es válida, rechaza.
+    """
+    firma = (request.headers.get("X-Usuario-Firma") or "").strip()
+    if not firma:
+        return None
+
+    if not settings.IDENTITY_SECRET:
+        raise HTTPException(503, "Firma de identidad no configurada")
+
+    usuario_id = (request.headers.get("X-Usuario-Id") or "").strip()
+    rol = (request.headers.get("X-Usuario-Rol") or "").strip()
+    ts = (request.headers.get("X-Usuario-Ts") or "").strip()
+
+    try:
+        ts_int = int(ts)
+    except (TypeError, ValueError):
+        raise HTTPException(401, "Firma de identidad inválida")
+
+    if abs(time.time() - ts_int) > VENTANA_FIRMA_SEGUNDOS:
+        raise HTTPException(401, "Firma de identidad expirada")
+
+    esperado = hmac.new(
+        settings.IDENTITY_SECRET.encode("utf-8"),
+        f"{usuario_id}|{rol}|{ts}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    if not secrets.compare_digest(esperado, firma):
+        raise HTTPException(401, "Firma de identidad inválida")
+
+    return {
+        "id": usuario_id,
+        "rol": rol,
+        "nombre": request.headers.get("X-Usuario-Nombre"),
+    }
+
+
+def _identidad_firmada_obligatoria(request: Request) -> dict:
+    """Exige firma HMAC para endpoints privilegiados (H-03/H-04)."""
+    firmada = _identidad_firmada(request)
+    if firmada is None:
+        raise HTTPException(401, "Falta la firma de identidad")
+    return firmada
 
 
 def _usuario_validacion(request: Request) -> tuple[str, str]:
-    actor = (request.headers.get("X-Usuario-Id") or "").strip()
-    rol = (request.headers.get("X-Usuario-Rol") or "").strip()
+    usuario = _identidad_firmada_obligatoria(request)
+    actor = (usuario.get("id") or "").strip()
+    rol = (usuario.get("rol") or "").strip()
     if not actor:
         raise HTTPException(400, "Falta X-Usuario-Id")
     if rol.lower() not in ROLES_VALIDACION:
         raise HTTPException(403, "Rol no autorizado para validar")
     return actor, rol
+
+
+def _exigir_rol(request: Request, roles: set[str]) -> dict:
+    usuario = _identidad_firmada_obligatoria(request)
+    if (usuario.get("rol") or "").strip().lower() not in roles:
+        raise HTTPException(403, "Rol no autorizado")
+    return usuario
 
 
 def verificar_api_key(x_api_key: str | None) -> None:
@@ -146,6 +210,13 @@ def verificar_api_key(x_api_key: str | None) -> None:
 
 
 def _datos_usuario(request: Request) -> dict:
+    firmada = _identidad_firmada(request)
+    if firmada is not None:
+        return firmada
+
+    if settings.REQUIERE_FIRMA_IDENTIDAD:
+        raise HTTPException(401, "Falta la firma de identidad")
+
     return {
         "id": request.headers.get("X-Usuario-Id"),
         "rol": request.headers.get("X-Usuario-Rol"),
@@ -814,6 +885,7 @@ async def orientar(
 ):
     verificar_api_key(x_api_key)
     usuario = _datos_usuario(request)
+    traza.iniciar()
     session_id = body.session_id or str(uuid4())
     t0 = time.perf_counter()
 
@@ -912,6 +984,21 @@ async def orientar(
         }
     finally:
         php_client.usuario_actual.reset(token_usuario)
+
+    # AI-ROL: el borrador de paciente solo lo genera recepción/administración.
+    # El rol viene del header firmado (H-03) cuando la firma está activa.
+    if (
+        isinstance(respuesta, dict)
+        and respuesta.get("tipo_respuesta") == "registro_paciente"
+        and (usuario.get("rol") or "").strip().lower() not in ROLES_REGISTRO
+    ):
+        estado.pop("registro_paciente", None)
+        respuesta["paciente_borrador"] = None
+        _limpiar_respuesta_registro(respuesta)
+        respuesta["mensaje"] = (
+            "El registro de pacientes lo realiza recepción. "
+            "Puedo orientarte sobre un motivo de consulta médica."
+        )
 
     # El bloque de aprendizaje es interno: se extrae antes del saneado para que
     # no se devuelva al cliente ni se guarde como JSON en el turno.
@@ -1122,7 +1209,10 @@ async def orientar(
                         proveedor, "nombre_modelo", settings.MODELO_GEMINI
                     ),
                     "latencia_ms": latencia,
-                    "tools_usadas": "cuestionario" if dominio else "gemini",
+                    "tools_usadas": json.dumps(
+                        traza.leer(),
+                        ensure_ascii=False,
+                    ),
                     "json_respuesta": respuesta,
                     "resultado": "degradado" if degradado else "ok",
                 },
@@ -1181,10 +1271,12 @@ async def borrar_sesion(
 
 @app.get("/auditoria")
 async def ver_auditoria(
+    request: Request,
     limite: int = 50,
     x_api_key: str | None = Header(default=None),
 ):
     verificar_api_key(x_api_key)
+    _exigir_rol(request, ROLES_AUDITORIA)
     return await auditoria.listar(limite)
 
 
@@ -1406,11 +1498,13 @@ async def aprender_conocimiento(
 
 @app.get("/dominios/aprendidos")
 async def ver_dominios_aprendidos(
+    request: Request,
     limite: int = 100,
     x_api_key: str | None = Header(default=None),
 ):
     """Lista los dominios creados automáticamente desde conversaciones."""
     verificar_api_key(x_api_key)
+    _exigir_rol(request, ROLES_AUDITORIA)
     return await dominios_aprendidos.listar(limite)
 
 
@@ -1422,9 +1516,7 @@ async def revertir_dominio_aprendido(
 ):
     """Desactiva un dominio aprendido y republica la KB."""
     verificar_api_key(x_api_key)
-    usuario = _datos_usuario(request)
-    if (usuario.get("rol") or "").strip().lower() != "superadmin":
-        raise HTTPException(403, "Solo el superusuario puede revertir dominios")
+    usuario = _exigir_rol(request, ROLES_AUDITORIA)
 
     ok = await dominios_aprendidos.revertir(clave, usuario.get("id") or "sistema")
     if not ok:

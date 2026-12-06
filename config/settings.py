@@ -55,6 +55,17 @@ class Settings(BaseSettings):
     MODELO_CUSTOM: str = ""
     MODELOS_FALLBACK_CUSTOM: str = ""
 
+    # === Identidad PHP -> FastAPI (H-03) ===
+    # Secreto compartido para firmar id/rol/ts. Debe coincidir con
+    # IDENTITY_SECRET del .env de CEMJR.
+    IDENTITY_SECRET: str = ""
+    # False durante el despliegue: acepta peticiones sin firma para no romper
+    # el chat. Cuando CEMJR ya firma, poner True para exigirla siempre.
+    REQUIERE_FIRMA_IDENTIDAD: bool = False
+    # AI-ROL: roles que pueden generar el borrador de paciente (ids de rol de
+    # CEMJR separados por comas). 1 = Administrador, 10 = Superadmin.
+    ROLES_REGISTRO: str = "1,10"
+
     # Diagnóstico: guarda el payload crudo cuando una respuesta viene vacía.
     # Desactivado por defecto para no persistir datos clínicos.
     IA_DEBUG: bool = False

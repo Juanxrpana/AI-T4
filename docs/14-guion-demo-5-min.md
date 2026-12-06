@@ -24,7 +24,7 @@ date: "2026-12-04"
 | [ ] | Servicio arriba: `curl -s http://127.0.0.1:8000/salud` |
 | [ ] | Chat abierto y sesión de Superadmin iniciada |
 | [ ] | Conversación nueva, sin historial |
-| [ ] | `venv/bin/python3 -m pytest -q` → 256 passed |
+| [ ] | `venv/bin/python3 -m pytest -q` → 268 passed |
 | [ ] | `venv/bin/python3 scripts/evaluar_componente.py` ejecutado |
 | [ ] | `docs/evaluacion/resultados.md` abierto en otra pestaña |
 | [ ] | Capturas de respaldo listas |
@@ -103,7 +103,7 @@ date: "2026-12-04"
 
 ### 4:35–5:05 · Métricas
 
-> “En validación tenemos 256 pruebas automatizadas. El evaluador de métricas, con 52 casos de dominio y 15 de seguridad, reporta 0,96 de accuracy, 0,965 de F1 macro y 100 % en ataques, saludos, temas benignos y consultas permitidas. La latencia del detector está por debajo de 2 ms. El reporte está en `docs/evaluacion/resultados.md`.”
+> “En validación tenemos 268 pruebas automatizadas. El evaluador de métricas, con 52 casos de dominio y 15 de seguridad, reporta 0,96 de accuracy, 0,965 de F1 macro y 100 % en ataques, saludos, temas benignos y consultas permitidas. La latencia del detector está por debajo de 2 ms. El reporte está en `docs/evaluacion/resultados.md`.”
 
 ### 5:05–5:25 · Cierre
 
@@ -120,7 +120,7 @@ date: "2026-12-04"
 | ¿Qué pasa si OpenCode falla? | Se devuelve una derivación controlada y queda auditado. El fallback es opcional. |
 | ¿Por qué SQLite? | Porque MIDI no debe escribir en la base clínica. SQLite guarda KB, sesiones, evidencia y auditoría. |
 | ¿Cuál es el límite clínico? | MIDI orienta y prioriza; el diagnóstico y el tratamiento los define el médico. |
-| ¿Cómo se mide la calidad? | 256 pruebas, evaluación con 52 casos de dominio y 15 de seguridad, F1 0,965 y 100 % en seguridad. |
+| ¿Cómo se mide la calidad? | 268 pruebas, evaluación con 52 casos de dominio y 15 de seguridad, F1 0,965 y 100 % en seguridad. |
 | ¿Qué pasa si el modelo devuelve `{}`? | Se reintenta con una instrucción correctiva y, si persiste, se prueba el siguiente modelo. |
 | ¿Dónde está la trazabilidad? | `evidencia_turno`, `auditoria_outbox`, `auditoria` y `validacion`; incluye modelo, latencia y respuesta. |
 
@@ -136,7 +136,7 @@ date: "2026-12-04"
 | **Seguridad** | “Dos capas: alcance benigno y ataque.” |
 | **Persistencia** | “SQLite es de MIDI; MariaDB es clínica.” |
 | **Salida** | “Catálogo real + validación + saneado.” |
-| **Métricas** | “256 pruebas; 0,96 de accuracy; 0,965 de F1.” |
+| **Métricas** | “268 pruebas; 0,96 de accuracy; 0,965 de F1.” |
 | **Límite** | “El médico decide.” |
 
 ## 6. Plan B
@@ -151,7 +151,7 @@ date: "2026-12-04"
 
 ## 7. Checklist final
 
-- [ ] `pytest -q` → **256 passed**
+- [ ] `pytest -q` → **268 passed**
 - [ ] `evaluar_componente.py` ejecutado
 - [ ] `docs/evaluacion/resultados.md` generado
 - [ ] Último código desplegado
