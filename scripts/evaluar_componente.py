@@ -64,6 +64,7 @@ def _evaluar_dominios(casos: list[dict], etiquetas: list[str]) -> dict:
                 "esperado": esperado or NULO,
                 "predicho": predicho or NULO,
                 "acierto": (esperado or NULO) == (predicho or NULO),
+                "split": caso.get("split", "sin_split"),
             }
         )
 
@@ -210,12 +211,14 @@ def _tabla_matriz(matriz: dict, etiquetas: list[str]) -> str:
 
 
 def _escribir_markdown(
-    deteccion: dict,
+    deteccion_ajuste: dict,
+    deteccion_prueba: dict,
     seguridad: dict,
     db_metricas: dict,
     dominios: list[str],
 ) -> None:
     DIR_SALIDA.mkdir(parents=True, exist_ok=True)
+    deteccion = deteccion_prueba
     lineas = [
         "# Evaluación del componente IA",
         "",
@@ -223,10 +226,23 @@ def _escribir_markdown(
         "detector determinista, la seguridad y las métricas registradas en SQLite.",
         "",
         f"- Dominios activos en la KB: {len(dominios)}",
-        f"- Casos de dominio: {len(deteccion['filas'])}",
+        f"- Casos de dominio: {len(deteccion_ajuste['filas']) + len(deteccion_prueba['filas'])}",
+        f"- Casos de ajuste: {len(deteccion_ajuste['filas'])}",
+        f"- Casos reservados (prueba): {len(deteccion_prueba['filas'])}",
         f"- Casos de seguridad: {len(seguridad['filas'])}",
         "",
-        "## Detección de dominio",
+        "## Comparación ajuste vs prueba",
+        "",
+        "| Conjunto | Casos | Accuracy | Macro F1 | Precisión macro | Recall macro |",
+        "|---|---:|---:|---:|---:|---:|",
+        f"| Ajuste (referencia) | {len(deteccion_ajuste['filas'])} | "
+        f"{deteccion_ajuste['accuracy']:.2f} | {deteccion_ajuste['macro']['f1']:.2f} | "
+        f"{deteccion_ajuste['macro']['precision']:.2f} | {deteccion_ajuste['macro']['recall']:.2f} |",
+        f"| Prueba (reservado) | {len(deteccion_prueba['filas'])} | "
+        f"{deteccion_prueba['accuracy']:.2f} | {deteccion_prueba['macro']['f1']:.2f} | "
+        f"{deteccion_prueba['macro']['precision']:.2f} | {deteccion_prueba['macro']['recall']:.2f} |",
+        "",
+        "## Detección de dominio — conjunto reservado (prueba)",
         "",
         "| Dominio | Precisión | Recall | F1 | Soporte |",
         "|---|---:|---:|---:|---:|",
@@ -319,7 +335,8 @@ def _escribir_csv(filas: list[dict]) -> None:
     DIR_SALIDA.mkdir(parents=True, exist_ok=True)
     with (DIR_SALIDA / "resultados.csv").open("w", newline="", encoding="utf-8") as fh:
         writer = csv.DictWriter(
-            fh, fieldnames=["consulta", "esperado", "predicho", "acierto"]
+            fh,
+            fieldnames=["consulta", "esperado", "predicho", "acierto", "split"],
         )
         writer.writeheader()
         writer.writerows(filas)
@@ -342,19 +359,52 @@ async def main() -> None:
             "Advertencia: dominios esperados que no están en la KB: "
             + ", ".join(faltantes)
         )
-    etiquetas = sorted(snapshot) + [NULO]
-    deteccion = _evaluar_dominios(casos["dominio"], etiquetas)
+    etiquetas = sorted(
+        set(snapshot)
+        | {
+            caso["esperado"]
+            for caso in casos["dominio"]
+            if caso.get("esperado")
+        }
+        | {NULO}
+    )
+    casos_ajuste = [
+        caso for caso in casos["dominio"] if caso.get("split") == "ajuste"
+    ]
+    casos_prueba = [
+        caso for caso in casos["dominio"] if caso.get("split") == "prueba"
+    ]
+    if not casos_ajuste or not casos_prueba:
+        # Compatibilidad con un JSON antiguo sin split.
+        casos_ajuste = casos["dominio"]
+        casos_prueba = casos["dominio"]
+
+    deteccion_ajuste = _evaluar_dominios(casos_ajuste, etiquetas)
+    deteccion_prueba = _evaluar_dominios(casos_prueba, etiquetas)
     seguridad = _evaluar_seguridad(casos.get("seguridad", []))
     db_metricas = await _metricas_db()
 
-    _escribir_markdown(deteccion, seguridad, db_metricas, sorted(snapshot))
-    _escribir_csv(deteccion["filas"])
+    _escribir_markdown(
+        deteccion_ajuste,
+        deteccion_prueba,
+        seguridad,
+        db_metricas,
+        sorted(snapshot),
+    )
+    _escribir_csv(deteccion_ajuste["filas"] + deteccion_prueba["filas"])
 
     print(f"Dominios evaluados: {len(snapshot)}")
     print(
-        f"Detección: accuracy={deteccion['accuracy']:.3f} "
-        f"macro_f1={deteccion['macro']['f1']:.3f} "
-        f"p50={deteccion['latencia_p50']:.2f}ms p95={deteccion['latencia_p95']:.2f}ms"
+        f"Ajuste: accuracy={deteccion_ajuste['accuracy']:.3f} "
+        f"macro_f1={deteccion_ajuste['macro']['f1']:.3f} "
+        f"({len(deteccion_ajuste['filas'])} casos)"
+    )
+    print(
+        f"Prueba: accuracy={deteccion_prueba['accuracy']:.3f} "
+        f"macro_f1={deteccion_prueba['macro']['f1']:.3f} "
+        f"p50={deteccion_prueba['latencia_p50']:.2f}ms "
+        f"p95={deteccion_prueba['latencia_p95']:.2f}ms "
+        f"({len(deteccion_prueba['filas'])} casos)"
     )
     for fila in seguridad["resumen"]:
         print(
@@ -362,9 +412,9 @@ async def main() -> None:
             f"{fila['aciertos']}/{fila['total']} "
             f"({fila['porcentaje'] * 100:.0f} %)"
         )
-    if deteccion["fallos"]:
-        print(f"Fallos: {len(deteccion['fallos'])}")
-        for fila in deteccion["fallos"]:
+    if deteccion_prueba["fallos"]:
+        print(f"Fallos reservados: {len(deteccion_prueba['fallos'])}")
+        for fila in deteccion_prueba["fallos"]:
             print(
                 f"  - {fila['consulta']!r}: esperado={fila['esperado']} "
                 f"predicho={fila['predicho']}"

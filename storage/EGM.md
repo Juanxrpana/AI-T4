@@ -19,7 +19,7 @@ El archivo por defecto es `storage/midi.db`, configurable con `SQLITE_PATH`. La 
 
 ### `storage/schema.sql`
 
-Tablas de KB e identidad: `dominio`, `dominio_palabra_clave`, `dominio_senal_alarma`, `dominio_pregunta`, `dominio_especialidad`, `dominio_prueba`, `dominio_asociacion`, `dominio_descartar`, `dominio_ejemplo`, `kb_version`, `kb_version_item`, `consulta`, `turno` y `schema_migrations`.
+Tablas de KB e identidad: `dominio` (con `origen` y `curador`), `dominio_palabra_clave`, `dominio_senal_alarma`, `dominio_pregunta`, `dominio_especialidad`, `dominio_prueba`, `dominio_asociacion`, `dominio_descartar`, `dominio_ejemplo`, `kb_version`, `kb_version_item`, `consulta`, `turno` y `schema_migrations`.
 
 ### `storage/migrations/`
 
@@ -28,6 +28,7 @@ Contrato: [EGM.md](./migrations/EGM.md).
 - `001_evidencia_y_outbox.sql`: `evidencia_turno`, `evidencia_componente`, `turno_dominio_candidato`, `validacion`, `validacion_evento`, `auditoria_outbox` e índice único de auditoría.
 - `002_validaciones_propuestas.sql`: `acceso_caso` y `propuesta_conocimiento`.
 - `003_normalizacion_operativa.sql`: `sesion_estado`, `memoria_dato`, `memoria_embedding`, `auditoria_respuesta`, backfill y triggers.
+- `005_curador_dominio.sql`: añade `dominio.curador` y completa la procedencia de los dominios existentes.
 - `004_aprendizaje_dominios.sql`: columnas `dominio.origen` y `dominio.confianza`; tablas `dominio_aprendido` y `config_aprendizaje`.
 
 ### `storage/conocimiento.py`

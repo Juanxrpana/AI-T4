@@ -225,3 +225,18 @@ Cada corrección debe registrar:
 | Responsable | nombre |
 
 Sin estos campos, el hallazgo queda en `Corregido en código`, no en `Cerrado`.
+
+## Cierre 1.1 y 2.1 (2026-12-07)
+
+### 1.1 Validador de KB + procedencia
+- **Cambio:** `dominio.curador` (migración 005) y `scripts/validar_kb.py`.
+- **Cobertura:** dominios sin preguntas/palabras, duplicados normalizados, vacíos, huérfanos, origen/curador y dominios aprendidos sin auditoría.
+- **Evidencia:** `tests/test_validar_kb.py`; salida de `venv/bin/python3 scripts/validar_kb.py --db storage/midi.db`.
+- **Documentación:** `docs/12-dataset-kb.md` (procedencia y validador).
+
+### 2.1 Split ajuste/prueba
+- **Cambio:** `split` (`ajuste`/`prueba`) en `tests/evaluacion/casos.json`; 36 casos de ajuste y 16 reservados.
+- **Evaluador:** `scripts/evaluar_componente.py` reporta métricas de ajuste y de prueba; las de cierre usan solo el conjunto reservado.
+- **Resultado local (2026-12-07):** ajuste accuracy/F1 1,00; reservado accuracy/F1 0,88.
+- **Evidencia:** `tests/test_split_casos.py`, `tests/test_evaluacion.py` y `docs/evaluacion/resultados.md`.
+- **Estado:** corregido en código; pendiente de ejecutar el evaluador en el VPS con la KB de producción.

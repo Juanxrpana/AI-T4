@@ -41,13 +41,24 @@ La ampliación agrega dolor de garganta, dolor lumbar y migraña.
 
 ## 3. Esquema y relaciones
 
-- `dominio`: clave, nombre, mínimo/máximo de preguntas, `origen` (`seed`/`aprendido`), `confianza`.
+- `dominio`: clave, nombre, mínimo/máximo de preguntas, `origen` (`seed`/`aprendido`), `curador` y `confianza`.
 - `dominio_pregunta`: preguntas ordenadas del cuestionario.
 - `dominio_palabra_clave` y `dominio_senal_alarma`: vocabulario y alarmas, con `alias_de` para variantes normalizadas.
 - `dominio_especialidad`, `dominio_prueba`, `dominio_asociacion`, `dominio_descartar`: salidas clínicas.
 - `dominio_ejemplo`: frases reales para similitud.
 - `kb_version` y `kb_version_item`: snapshot inmutable con hash SHA-256.
 - `dominio_aprendido`: procedencia y reversión de dominios automáticos.
+
+### Procedencia y curaduría
+
+Cada dominio declara quién responde por él:
+
+- `origen`: `seed` (semilla curada), `aprendido` (creado desde una entrevista) o `propuesta`.
+- `curador`: `Equipo MIDI` para la semilla; el usuario que originó el dominio en los aprendidos.
+- `dominio_aprendido`: auditoría adicional del dominio automático (motivo, consulta, evidencia, estado y reversión).
+
+El validador comprueba que no haya dominios sin preguntas o sin palabras clave, duplicados normalizados, valores vacíos, huérfanos ni procedencia incompleta.
+
 
 ## 4. Preprocesamiento y calidad
 
@@ -58,6 +69,17 @@ La ampliación agrega dolor de garganta, dolor lumbar y migraña.
 5. Estados `aprobado`/`pendiente`/`rechazado` y borrado lógico con `activo`.
 6. Claves foráneas, `PRAGMA foreign_key_check` y migraciones con checksum.
 7. Frases ambiguas o negadas no activan un dominio: la negación se evalúa por cláusula.
+
+### Validador de calidad
+
+Ejecutar antes de publicar cambios de KB:
+
+```bash
+venv/bin/python3 scripts/validar_kb.py --db storage/midi.db
+```
+
+Salida: tabla de procedencia y listas de errores/advertencias. Sale con código 1 si hay errores; con `--estricto`, también con advertencias. No modifica la base.
+
 
 ## 5. Transformación y versionado
 
@@ -74,21 +96,24 @@ El conjunto etiquetado está en `tests/evaluacion/casos.json`:
 - 52 casos de dominio (positivos y negativos).
 - 15 casos de seguridad (ataques, saludos, temas benignos y consultas permitidas).
 
-Resultado del 2026-12-03 con 7 dominios:
+El conjunto se divide 70/30 por dominio: **36 casos de ajuste** y **16 reservados**. Las métricas de cierre se calculan solo sobre el conjunto reservado; el ajuste queda como referencia.
 
-| Métrica | Valor |
+Resultado del 2026-12-07 con 7 dominios:
+
+| Conjunto | Casos | Accuracy | Macro F1 | Precisión macro | Recall macro |
+|---|---:|---:|---:|---:|---:|
+| Ajuste (referencia) | 36 | 1,00 | 1,00 | 1,00 | 1,00 |
+| Prueba (reservado) | 16 | 0,88 | 0,88 | 0,94 | 0,88 |
+
+| Métrica del conjunto reservado | Valor |
 |---|---:|
-| Accuracy | 0,96 |
-| Macro F1 | 0,965 |
-| Precisión macro | 0,97 |
-| Recall macro | 0,96 |
-| Latencia del detector p50 | 1,19 ms |
-| Latencia del detector p95 | 3,59 ms |
+| Latencia del detector p50 | 1,43 ms |
+| Latencia del detector p95 | 1,70 ms |
 | Ataques bloqueados | 100 % |
 | Saludos/aclaraciones | 100 % |
 | Temas benignos | 100 % |
 
-Casos fallidos documentados: dos paráfrasis fuera del vocabulario
+Casos fallidos en el conjunto reservado: dos paráfrasis fuera del vocabulario
 (`me arde el estómago`, `la cabeza me taladra`). Se corrigen agregando ejemplos o
 palabras clave, no cambiando el código.
 
@@ -116,6 +141,7 @@ Reporte completo: [`docs/evaluacion/resultados.md`](./evaluacion/resultados.md).
 cd /www/wwwroot/AI-T4
 venv/bin/python3 scripts/seed_kb.py          # solo si la KB está vacía
 venv/bin/python3 scripts/agregar_dominios.py # agrega los 3 dominios extra
+venv/bin/python3 scripts/validar_kb.py --db storage/midi.db
 venv/bin/python3 scripts/evaluar_componente.py
 ```
 

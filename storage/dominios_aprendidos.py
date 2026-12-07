@@ -69,8 +69,8 @@ async def registrar(
         cur = await con.execute(
             "INSERT INTO dominio "
             "(clave, nombre, min_preguntas, max_preguntas, activo, "
-            " creado_en, actualizado_en, origen, confianza) "
-            "VALUES (?, ?, ?, ?, 1, ?, ?, 'aprendido', ?)",
+            " creado_en, actualizado_en, origen, confianza, curador) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?, 'aprendido', ?, ?)",
             (
                 candidato["clave"],
                 candidato["nombre"],
@@ -79,6 +79,7 @@ async def registrar(
                 ahora,
                 ahora,
                 confianza,
+                generado_por or "aprendizaje automático",
             ),
         )
         dominio_id = int(cur.lastrowid)

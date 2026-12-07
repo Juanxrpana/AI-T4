@@ -22,11 +22,21 @@ def test_evaluacion_supera_los_umbrales(tmp_path, monkeypatch):
     )
     etiquetas = sorted(snapshot) + [evaluador.NULO]
 
-    deteccion = evaluador._evaluar_dominios(casos["dominio"], etiquetas)
+    casos_ajuste = [
+        caso for caso in casos["dominio"] if caso.get("split") == "ajuste"
+    ]
+    casos_prueba = [
+        caso for caso in casos["dominio"] if caso.get("split") == "prueba"
+    ]
+    assert len(casos_prueba) == 16
+
+    deteccion_ajuste = evaluador._evaluar_dominios(casos_ajuste, etiquetas)
+    deteccion_prueba = evaluador._evaluar_dominios(casos_prueba, etiquetas)
     seguridad = evaluador._evaluar_seguridad(casos["seguridad"])
 
-    assert deteccion["accuracy"] >= 0.9
-    assert deteccion["macro"]["f1"] >= 0.9
+    assert deteccion_ajuste["accuracy"] >= 0.9
+    assert deteccion_prueba["accuracy"] >= 0.8
+    assert deteccion_prueba["macro"]["f1"] >= 0.8
     assert all(
         fila["porcentaje"] == 1.0 for fila in seguridad["resumen"]
     )

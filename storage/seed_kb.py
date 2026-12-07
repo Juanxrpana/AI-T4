@@ -84,7 +84,8 @@ async def sembrar(con: aiosqlite.Connection) -> int:
         cur = await con.execute(
             "INSERT INTO dominio "
             "(clave, nombre, min_preguntas, max_preguntas, activo, "
-            " creado_en, actualizado_en) VALUES (?, ?, ?, ?, 1, ?, ?)",
+            " creado_en, actualizado_en, curador) "
+            "VALUES (?, ?, ?, ?, 1, ?, ?, 'Equipo MIDI')",
             (
                 clave,
                 cfg.get("nombre", clave),

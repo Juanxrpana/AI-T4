@@ -30,6 +30,14 @@ Secuencia:
 8. Rota GFS: domingo a `weekly/`, día 1 a `monthly/`, con enlaces duros.
 9. Purga diarios, semanales y mensuales según retención.
 
+### `scripts/validar_kb.py`
+
+- Valida la KB SQLite sin modificarla.
+- Detecta dominios sin preguntas o sin palabras clave, duplicados normalizados, valores vacíos, huérfanos y procedencia incompleta.
+- Imprime una tabla de procedencia (origen, curador, confianza, preguntas, palabras, señales) y listas de errores/advertencias.
+- `--json` para integración y `--estricto` para fallar también con advertencias.
+- Uso: `venv/bin/python3 scripts/validar_kb.py --db storage/midi.db`.
+
 ### `scripts/seed_kb.py`
 
 - Ejecuta `storage.db.init_db()`, que siembra la KB si está vacía (`seed_kb.sembrar_si_vacio`) y publica la versión inicial.
@@ -68,6 +76,7 @@ Secuencia:
 - **Seed único.** `seed_kb.py` no debe ejecutarse contra una KB activa sin respaldo previo.
 - **Altas idempotentes.** `agregar_dominios.py` no duplica ni sobrescribe dominios; solo inserta los que faltan y publica si hubo cambios.
 - **Evaluación reproducible.** `evaluar_componente.py` no llama al LLM y no escribe en la base; solo lee la KB y la auditoría.
+- **Validación read-only.** `validar_kb.py` solo lee SQLite; no corrige datos ni escribe en la KB.
 
 ## Side Effects
 
@@ -81,6 +90,7 @@ Secuencia:
 - `bash -n scripts/backup_midi.sh` en Linux/VPS.
 - Ejecución manual con un `BACKUP_DIR` temporal y revisión de `backup.log`.
 - Simulacro de restauración con `PRAGMA integrity_check` y `PRAGMA foreign_key_check`.
+- `python scripts/validar_kb.py --db storage/midi.db` y revisión de errores/procedencia.
 - `python scripts/seed_kb.py` sobre una base temporal y verificación de `kb_version`.
 - `python scripts/agregar_dominios.py` sobre una base temporal y segunda ejecución para comprobar idempotencia.
 - `python scripts/evaluar_componente.py` y revisión de `docs/evaluacion/resultados.md`.
