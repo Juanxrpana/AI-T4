@@ -94,6 +94,8 @@ palabras clave, no cambiando el código.
 
 Reporte completo: [`docs/evaluacion/resultados.md`](./evaluacion/resultados.md).
 
+**Latencia extremo a extremo:** `scripts/medir_latencia.py` lee `auditoria.latencia_ms` (incluye cuestionario, proveedor y saneado, no solo el detector) y genera p50/p90/p95/p99 por modelo, resultado y día. El informe del detector no sustituye esa medición.
+
 ## 7. Limitaciones
 
 - Es una KB pequeña y curada, no una muestra representativa de la población.

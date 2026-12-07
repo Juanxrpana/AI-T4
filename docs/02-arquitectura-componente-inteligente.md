@@ -281,7 +281,7 @@ El núcleo no es “un modelo que responde”. Es un **pipeline de 13 componente
 
 11. **Acción y confianza.** FastAPI —no el modelo— construye `accion_sugerida`: para orientación, «Agendar cita» con ruta directa `/Citas/citas`; para catálogo, «Ver catálogo completo». `ai/confianza.py` calcula seis componentes y decide revisión; la muestra dorada del 5 % fuerza revisión por `turno_id`.
 
-12. **Persistencia y respuesta.** Una sola `unidad_de_trabajo` guarda estado, mensaje, evidencia, validación (si aplica), cierre de consulta y `auditoria_outbox`. El relay mueve el outbox a `auditoria` con `INSERT OR IGNORE`. La respuesta incluye `consulta_id`, `turno_id`, `mensaje_id`, `peticion_id` y el JSON `RespuestaOrientacion`.
+12. **Persistencia y respuesta.** Una sola `unidad_de_trabajo` guarda estado, mensaje, evidencia, validación (si aplica), cierre de consulta y `auditoria_outbox`. El relay mueve el outbox a `auditoria` con `INSERT OR IGNORE`. La respuesta incluye `consulta_id`, `turno_id`, `mensaje_id`, `peticion_id`, el JSON `RespuestaOrientacion`, el aviso fijo `aviso_ia` y `explicacion` (confianza, banda, seis componentes, margen, motivo de revisión, dominio y candidatos).
 
 13. **Fallo controlado.** Si la unidad de trabajo falla, se revierte y se devuelve `503` reintentable con el mismo `peticion_id`. Si el proveedor falla, se usa la cadena de respaldo; si todos fallan, se devuelve una respuesta de derivación y se registra el error.
 

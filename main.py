@@ -52,6 +52,12 @@ MAX_HISTORIAL = 12
 MAX_INTENTOS_PACIENTE = 1
 MAX_PREGUNTAS_GENERAL = 5
 
+# Aviso fijo para 4.2: el usuario debe saber que la respuesta usa IA.
+AVISO_IA = (
+    "Respuesta generada con asistencia de IA. "
+    "No sustituye una consulta médica."
+)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -471,6 +477,7 @@ def _sanear_salida(respuesta: dict) -> dict:
         if observacion.startswith("La especialidad sugerida no está disponible")
         else ""
     )
+    respuesta.setdefault("aviso_ia", AVISO_IA)
     return respuesta
 
 
@@ -1090,6 +1097,22 @@ async def orientar(
     }
     latencia = int((time.perf_counter() - t0) * 1000)
 
+    # 4.1: explicación verificable de la orientación. No expone el prompt ni
+    # datos clínicos: solo los componentes de confianza y el dominio detectado.
+    explicacion = {
+        "confianza": confianza_total,
+        "banda": motor_confianza.banda(confianza_total),
+        "margen": margen_top,
+        "componentes": componentes,
+        "revision_requerida": revision,
+        "motivo_revision": motivo_revision,
+        "dominio_detectado": dominio,
+        "candidatos": [
+            {"dominio": candidato.get("dominio"), "score": candidato.get("score")}
+            for candidato in candidatos
+        ],
+    }
+
     # Aprendizaje automático: solo al cerrar una entrevista general, no un
     # cuestionario de dominio, y con los filtros de `ai.dominios`.
     candidato_dominio = None
@@ -1134,6 +1157,8 @@ async def orientar(
                 "mensaje_usuario_id": mensaje_usuario_id,
                 "mensaje_id": mensaje_asistente_id,
                 **respuesta,
+                "aviso_ia": AVISO_IA,
+                "explicacion": explicacion,
             }
 
             evidencia_id = await evidencia.guardar_evidencia(

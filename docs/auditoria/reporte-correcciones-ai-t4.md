@@ -19,6 +19,54 @@
 
 **Regla de cierre:** un hallazgo pasa a `Cerrado` solo con comando o prueba, fecha, entorno y resultado. Sin eso, el máximo es `Corregido en código`.
 
+## Trazabilidad de fuentes
+
+El cuadro no sale de `ITEM.docx`. Sale de estos documentos:
+
+| Fuente | Qué contiene | ¿Aporta correcciones AI-T4? |
+| --- | --- | --- |
+| `CEMJR/docs/CORRECCIONES_PENDIENTES_AUDITORIA.md` | Checklist de trabajo del 2026-12-06, con ítems CEMJR y AI-T4 | Sí: H-03, H-04, H-05/H-09, H-10, H-11, H-14, H-15, AI-VAL, AI-DOCS |
+| `AI-T4/docs/08-auditoria-mantenimiento.md` | Registro de auditoría propio de AI-T4, H-01 a H-16 | Sí: H-01 a H-16 |
+| `AI-T4/docs/auditoria/consolidated_review_report.md` | Revisión Goldfish del registro anterior | Sí: C-01 a C-22 |
+| `CEMJR/docs/correciones_auditoria.md` | Bitácora técnica de lo aplicado, sobre todo VPS y backups | Parcial: el cron MIDI y el destino `midi-crypt:midi/db` |
+| `C:\Users\Juaner\Downloads\ITEM.docx` | Instrumentos originales de auditoría aplicados a CEMJR (01-05/11/2026) | **No: 0 ítems de AI-T4** |
+
+### Qué es `ITEM.docx`
+
+Contiene las planillas originales, no la lista de correcciones:
+
+1. Auditoría de base de datos en hosting (CEMJR, `bd` y `segurity`).
+2. Conexión sistema web - aplicación móvil (JWT, TLS, sesión).
+3. Conexión WebSockets (React Native): todos los ítems son `NA`, no hay WebSocket.
+4. Validación de respuestas del sistema: API móvil, pacientes, doctores, facturación, citas, control médico e inventario.
+
+Revisé el texto completo: no menciona AI-T4, MIDI, FastAPI, chatbot, LLM ni asistente. Por eso ninguna de las 14 filas del cuadro maestro se puede citar como "viene de ITEM.docx". Lo que sí comparte —JWT, TLS, logs, validación de entradas— pertenece a CEMJR y ya está cubierto por los ítems `SEC-*` y `API-*` del checklist, fuera del alcance de AI-T4.
+
+## Cuadro maestro
+
+| ID | P | Bloque | Error | Dónde se acomoda | Corrección | Evidencia |
+| --- | --- | --- | --- | --- | --- | --- |
+| **S-01** | P0 | Backups | `.env` se archiva sin cifrar por defecto | `scripts/backup_midi.sh:46,138-141,191-197`; `.env` del VPS | `BACKUP_ENV=0` por defecto o abortar si `BACKUP_ENV=1` y no hay GPG | `tar` sin `.env`, o solo `config-*.tar.gz.gpg` |
+| **S-02** | P0 | Identidad | HMAC sin anti-replay ni vínculo a método, ruta o cuerpo | `main.py:139-183,212-220`; `context/php/ControllerChat.php:37-58` | nonce/caché anti-replay; firmar método, ruta y cuerpo | segunda petición con los mismos headers → 401 |
+| **S-03** | P0 | Identidad | Sesiones y conocimiento fuera de la firma | `main.py:1248-1269` (`/sesiones`); `main.py:1454-1496` (`/conocimiento`) | exigir identidad firmada y rol | sin firma → 401; rol no autorizado → 403 |
+| **S-04** | P0 | Despliegue | Falta prueba HTTP firmada en el VPS | `.env` del VPS; `scripts/firma_headers.py` | ejecutar y guardar 401/403/200 | salida de los tres `curl` |
+| **V-01** | P1 | Backups | Restauración completa no probada | `/www/backup/midi/db/`; `scripts/restaurar_kb.py`; `docs/06 §5` | restaurar un snapshot en staging | log + `integrity_check` + `foreign_key_check` |
+| **V-02** | P1 | Operación | Supervisor corre como `root` | `deploy/install-midi-service.sh:18,57-58`; `.ini` de Supervisor | migrar el servicio a `www` | `status` mostrando usuario `www` |
+| **V-03** | P1 | Pruebas | Sin CI ni smoke test | `.github/workflows/` no existe; `deploy/` | workflow con `pytest` y smoke de `/orientar` | pipeline verde |
+| **V-04** | P1 | Métricas | H-14 cerrado sin comparación; métrica del detector | `docs/08:37`; `docs/evaluacion/resultados.md:22-24` | pasar a `Parcial` y etiquetar la métrica | tabla con muestra, método y comparación |
+| **D-01** | P2 | Trazabilidad | La matriz omite H-11, H-15 y H-16 | `docs/08:38,112-121` | una fila por hallazgo con evidencia y estado | matriz completa |
+| **D-02** | P2 | Estructura | `docs/08` y `docs/09` duplican registros e indicadores | `docs/08 §3.3, §3.4, §4`; `docs/09:348-364` | `08` auditoría; `09` plan vivo y puntero | un solo dueño por dato |
+| **D-03** | P2 | Estado del documento | Dice que no hay `.git` y que el plan vive fuera; fecha vieja | `docs/08:4,12,39,43,95,126-127` | rama/commit reales; una sola afirmación del plan; fecha 2026-12-06 | commit `fd00121` y fecha |
+| **D-04** | P2 | Alcance | CU-10 mezcla PHP y MIDI | `docs/01:275`; `docs/02` (cola de validación) | CU-10 como `MIDI (FastAPI)` | diagrama y texto coherentes |
+| **D-05** | P2 | Documentación | Conteos y referencias antiguas | `SEGURIDAD_PROMPT.md:337`; `2026-11-29_DRIFT_REPORT.md`; `docs/05:14` | marcar históricos y unificar 268 | enlaces y conteo único |
+| **D-06** | P2 | Claridad | Términos y referencias sin definir | `docs/08:24-39,62,68,77,84-88` | glosario breve o enlaces a `docs/02` | un lector nuevo entiende sin ayuda |
+
+**Prioridad:** P0 = antes de la defensa o de exponer el servicio; P1 = verificación y operación; P2 = documentación.
+
+**Ya cerradas, no tocar:** H-03 (código), H-04, H-08, AI-ROL, AI-TOOL, AI-CTX.
+
+**Fuera de AI-T4:** AI-PAC pertenece a `ControllerApi` del repositorio PHP.
+
 ## 1. Seguridad (prioridad P0)
 
 ### 1.1. Cifrar el `.env` del backup o no incluirlo
