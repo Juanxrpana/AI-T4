@@ -440,3 +440,91 @@ curl -s http://127.0.0.1:8000/auditoria \
 ```
 
 Si cambias `IDENTITY_SECRET` en un lado y no en el otro, el chat puede seguir funcionando con `REQUIERE_FIRMA_IDENTIDAD=false`, pero los endpoints privilegiados devolverán `401` o `503`.
+
+## 7. Restaurar solo la KB desde un backup
+
+### 7.1 Localizar el backup
+
+Local:
+
+```bash
+ls -lh /www/backup/midi/db | tail
+```
+
+Cloudflare R2 con rclone:
+
+```bash
+rclone listremotes
+rclone lsf <remote>:/db/ | sort | tail -n 10
+rclone copy <remote>:/db/midi-20261204-020001.db.gz /tmp/
+```
+
+Si lo descargaste desde el panel de Cloudflare, súbelo al VPS por SFTP a `/tmp/`.
+
+### 7.2 Descomprimir y verificar
+
+```bash
+cd /www/wwwroot/AI-T4
+gunzip -c /tmp/midi-20261204-020001.db.gz > /tmp/midi-backup.db
+
+venv/bin/python3 - <<'PY'
+import sqlite3
+con = sqlite3.connect('/tmp/midi-backup.db')
+print('integrity:', con.execute('PRAGMA integrity_check').fetchone()[0])
+print('dominios:', con.execute('SELECT COUNT(*) FROM dominio').fetchone()[0])
+for fila in con.execute('SELECT clave, nombre, origen FROM dominio ORDER BY id'):
+    print(fila)
+con.close()
+PY
+```
+
+### 7.3 Restaurar
+
+```bash
+cd /www/wwwroot/AI-T4
+/www/server/panel/pyenv/bin/supervisorctl stop chatbotfastapi:chatbotfastapi_00
+venv/bin/python3 scripts/restaurar_kb.py --desde /tmp/midi-backup.db --fusionar
+/www/server/panel/pyenv/bin/supervisorctl start chatbotfastapi:chatbotfastapi_00
+```
+
+Hay dos modos:
+
+| Modo | Qué hace | Cuándo usarlo |
+|---|---|---|
+| `--fusionar` | Conserva la KB actual y **añade** los dominios que falten; remapea ids de las tablas hijas. | Recomendado: recuperar dominios perdidos sin borrar los que ya están. |
+| sin flag | Borra las tablas de la KB y las reemplaza por el backup. | Volver exactamente al estado del backup. |
+
+Con `--clave` puedes limitar la fusión a dominios concretos:
+
+```bash
+venv/bin/python3 scripts/restaurar_kb.py \
+  --desde /tmp/midi-backup.db --fusionar \
+  --clave dolor_de_oido \
+  --clave cefalea_frontal_de_inicio_reciente
+```
+
+El script:
+
+- Respalda la base actual en `storage/midi.db.antes-<fecha>`.
+- Sin `--fusionar`: reemplaza `dominio*`, `kb_version*`, `dominio_aprendido` y `config_aprendizaje`.
+- Con `--fusionar`: solo añade dominios ausentes y sus filas hijas.
+- Conserva sesiones, mensajes, consultas, turnos, evidencia y auditoría.
+- Repara claves foráneas que apunten a filas que no existan.
+
+### 7.4 Verificar
+
+```bash
+curl -s http://127.0.0.1:8000/salud | python3 -m json.tool
+```
+
+O directamente:
+
+```bash
+sqlite3 storage/midi.db "SELECT clave, nombre, origen FROM dominio ORDER BY id;"
+```
+
+### 7.5 Si el backup es viejo
+
+- El script copia solo las columnas que existan en ambos esquemas.
+- Si el backup no tiene `config_aprendizaje` o `dominio_aprendido`, conserva las filas actuales y avisa.
+- Si el backup no tiene `origen`, las filas restauradas quedan como `seed` por defecto.

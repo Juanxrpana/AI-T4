@@ -50,6 +50,14 @@ Secuencia:
 - No llama al LLM: es reproducible y barato.
 - Escribe `docs/evaluacion/resultados.md` y `docs/evaluacion/resultados.csv`.
 
+### `scripts/restaurar_kb.py`
+
+- Restaura solo las tablas de la KB (`dominio*`, `kb_version*`, `dominio_aprendido`, `config_aprendizaje`) desde un backup SQLite.
+- Respalda la base actual antes de escribir y conserva sesiones, mensajes, consultas, turnos, evidencia y auditoría.
+- `--fusionar` añade solo los dominios que falten y conserva la KB actual; sin el flag reemplaza la KB completa.
+- Uso: `venv/bin/python3 scripts/restaurar_kb.py --desde /tmp/midi-backup.db --fusionar`.
+- Detén el servicio antes de ejecutarlo y arráncalo después.
+
 ## Invariants
 
 - **Idempotente y seguro.** `flock` impide dos backups simultáneos; `umask 077` restringe permisos.
