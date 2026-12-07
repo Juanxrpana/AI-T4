@@ -86,6 +86,17 @@ venv/bin/python3 scripts/medir_latencia.py --desde 2026-12-01 \
 
 Para 4.2, el aviso ya se pinta en `chatModal.js`; falta una captura de la UI como evidencia visual.
 
+### Verificación en VPS (2026-12-07)
+
+| Comprobación | Resultado |
+| --- | --- |
+| Commit desplegado | `0e2130e` |
+| `pytest -q` | 276 passed, 1 warning |
+| `/salud` | `ok`, `foreign_key_check` vacío |
+| `/orientar` con firma | 200, con `aviso_ia` y `explicacion` |
+| Muestra del contrato | `docs/auditoria/evidencias/curl-orientar.json` |
+| Captura de la UI | `docs/auditoria/evidencias/aviso-ia.png` |
+
 ### Resultado de latencia (VPS, 2026-12-07)
 
 | Grupo | n | p50 | p95 | p99 | máx |

@@ -1,0 +1,48 @@
+{
+  "session_id": "cierre-bloque-a-3",
+  "consulta_id": 4,
+  "turno_id": 9,
+  "peticion_id": "c74774f3-8805-492e-a76d-2fa51b4458d0",
+  "mensaje_usuario_id": 148,
+  "mensaje_id": 149,
+  "tipo_respuesta": "aclaracion",
+  "mensaje": "Necesito un poco m\u00e1s de informaci\u00f3n para orientar mejor.",
+  "especialidad_sugerida": null,
+  "especialidades_disponibles": [],
+  "pregunta_aclaratoria": "Si desea que revise los antecedentes del paciente, ind\u00edqueme su c\u00e9dula; si no, escriba \u00abcontinuar\u00bb.",
+  "pregunta_activa": "Si desea que revise los antecedentes del paciente, ind\u00edqueme su c\u00e9dula; si no, escriba \u00abcontinuar\u00bb.",
+  "posibles_asociaciones": [],
+  "a_descartar": [],
+  "pruebas_sugeridas": [],
+  "recomendacion": "",
+  "observacion": "",
+  "modulo_sugerido": null,
+  "progreso": 0,
+  "informacion_recopilada": {},
+  "accion_sugerida": {
+    "etiqueta": "",
+    "ruta": "",
+    "visible": false
+  },
+  "aviso_ia": "Respuesta generada con asistencia de IA. No sustituye una consulta m\u00e9dica.",
+  "dominios_disponibles": [],
+  "explicacion": {
+    "confianza": 0.9,
+    "banda": "alta",
+    "margen": 1.0,
+    "componentes": [
+      {"nombre": "coincidencia_keyword", "valor": 1.0, "peso": 0.35},
+      {"nombre": "similitud_ejemplo", "valor": 1.0, "peso": 0.2},
+      {"nombre": "margen_top1_top2", "valor": 1.0, "peso": 0.2},
+      {"nombre": "num_candidatos", "valor": 1.0, "peso": 0.1},
+      {"nombre": "preguntas_respondidas", "valor": 0.0, "peso": 0.1},
+      {"nombre": "penalizacion_negacion", "valor": 1.0, "peso": 0.05}
+    ],
+    "revision_requerida": false,
+    "motivo_revision": null,
+    "dominio_detectado": "lesion_piel",
+    "candidatos": [
+      {"dominio": "lesion_piel", "score": 1.0}
+    ]
+  }
+}
